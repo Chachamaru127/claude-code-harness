@@ -41,8 +41,11 @@ fi
 FILE_PATH=""
 CWD=""
 if [ -n "$INPUT" ] && command -v jq >/dev/null 2>&1; then
-  FILE_PATH="$(echo "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null)"
-  CWD="$(echo "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)"
+  # コマンド置換でファイル名末尾の改行を落とさないよう、NUL 区切りで読み取る
+  IFS= read -r -d '' FILE_PATH < <(
+    jq -j '.tool_input.file_path // .tool_input.path // empty' <<< "$INPUT" 2>/dev/null && printf '\0'
+  )
+  CWD="$(jq -r '.cwd // empty' <<< "$INPUT" 2>/dev/null)"
 fi
 
 if [ -n "$CWD" ] && [ ! -d "$CWD" ]; then
@@ -59,7 +62,7 @@ fi
 # ===== 自動ブロードキャストが有効かチェック =====
 AUTO_BROADCAST_ENABLED="true"
 if [ -f "$CONFIG_FILE" ] && command -v jq >/dev/null 2>&1; then
-  AUTO_BROADCAST_ENABLED="$(jq -r '.enabled // true' "$CONFIG_FILE" 2>/dev/null)"
+  AUTO_BROADCAST_ENABLED="$(jq -r 'if .enabled == null then true else .enabled end' "$CONFIG_FILE" 2>/dev/null)"
 fi
 
 if [ "$AUTO_BROADCAST_ENABLED" != "true" ]; then
@@ -94,15 +97,14 @@ fi
 # ===== ブロードキャスト実行 =====
 if [ "$should_broadcast" = "true" ]; then
   # ファイル名を抽出
-  FILE_NAME=$(basename "$FILE_PATH")
+  FILE_NAME="${FILE_PATH##*/}"
 
   # ブロードキャストを実行
   bash "$SCRIPT_DIR/session-broadcast.sh" --auto "$FILE_PATH" "パターン '$matched_pattern' にマッチ" >/dev/null 2>/dev/null || true
 
   # 通知メッセージを出力
-  cat <<EOF
-{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"📢 自動ブロードキャスト: ${FILE_NAME} の変更を他セッションに通知しました"}}
-EOF
+  jq -nc --arg context "📢 自動ブロードキャスト: ${FILE_NAME} の変更を他セッションに通知しました" \
+    '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $context}}'
 else
   echo '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":""}}'
 fi
