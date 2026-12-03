@@ -1,5 +1,5 @@
 #!/bin/bash
-# Regression tests for broadcast inbox stale-read and stale-cwd guards.
+# Regression tests for the session inbox and automatic broadcasts.
 
 set -euo pipefail
 
@@ -83,6 +83,34 @@ fi
 
 if [ -f "${stale_repo}/.claude/sessions/broadcast.md" ]; then
   echo "stale cwd auto broadcast must not write broadcast.md" >&2
+  exit 1
+fi
+
+auto_repo="${tmp}/auto-repo"
+sessions="${auto_repo}/.claude/sessions"
+mkdir -p "${sessions}"
+run_auto_broadcast() (
+  cd "${auto_repo}"
+  jq -nc --arg path "src/api/$1" '{tool_input: {file_path: $path}}' \
+    | bash "${REPO_ROOT}/scripts/session-auto-broadcast.sh"
+)
+
+printf '%s\n' '{"enabled":false}' > "${sessions}/auto-broadcast.json"
+output="$(run_auto_broadcast users.ts)"
+if ! jq -e '.hookSpecificOutput == {hookEventName:"PostToolUse", additionalContext:""}' <<<"${output}" >/dev/null \
+    || [ -e "${sessions}/broadcast.md" ]; then
+  echo "disabled auto broadcast must return empty context without writing a message" >&2
+  exit 1
+fi
+
+# An omitted enabled key defaults to true, even for a name that needs JSON escaping.
+printf '%s\n' '{}' > "${sessions}/auto-broadcast.json"
+name=$'a"b\\c\t日.ts\n'
+output="$(run_auto_broadcast "${name}")"
+if ! jq -se --arg context "📢 自動ブロードキャスト: ${name} の変更を他セッションに通知しました" \
+    '. == [{hookSpecificOutput: {hookEventName:"PostToolUse", additionalContext:$context}}]' <<<"${output}" >/dev/null \
+    || [ ! -s "${sessions}/broadcast.md" ]; then
+  echo "default auto broadcast must write a message and preserve the filename in hook JSON" >&2
   exit 1
 fi
 
