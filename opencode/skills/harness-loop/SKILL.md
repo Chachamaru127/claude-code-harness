@@ -97,7 +97,7 @@ wake-up
   │
   ▼
 [Step 1] Plans.md を先に読む
-  cc:WIP / cc:TODO の先頭タスクを特定（task_id を得る）
+  cc:wip / cc:todo（旧 cc:WIP / cc:TODO も可）の先頭タスクを特定（task_id を得る）
   ※ 未完了タスクなし → ループ終了（正常完了）
   │
   ▼
@@ -144,7 +144,7 @@ wake-up
   │
   ▼
 [Step 5.6] APPROVE → main に cherry-pick / REQUEST_CHANGES → 修正ループ（contract の max_iterations 回、デフォルト 3）
-  APPROVE: git cherry-pick → Plans.md を cc:完了 [{hash}] に更新 → feature branch 削除
+  APPROVE: git cherry-pick → Plans.md を cc:done [{hash}] に更新 → feature branch 削除
   REQUEST_CHANGES x MAX_REVIEWS 後も否決: エスカレーション
   ※ 詳細は flow.md 参照
   │

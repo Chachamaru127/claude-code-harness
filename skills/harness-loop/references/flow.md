@@ -106,12 +106,12 @@ fi
 ### Step 1: Plans.md を先に読む
 
 ```bash
-# cc:WIP / cc:TODO タスクを抽出し、先頭タスクの task_id を特定
-grep -E "cc:(WIP|TODO)" Plans.md | head -1
+# cc:wip / cc:todo（旧 cc:WIP / cc:TODO も可）から先頭タスクの task_id を特定
+grep -iE "cc:(wip|todo)" Plans.md | head -1
 ```
 
-- `cc:WIP` タスクが残っている場合: 前サイクルで中断された可能性あり → task_id を取得して継続
-- `cc:TODO` タスクがある場合: 次のターゲットタスクとして task_id を取得
+- `cc:wip`（旧 `cc:WIP`）タスクが残っている場合: 前サイクルで中断された可能性あり → task_id を取得して継続
+- `cc:todo`（旧 `cc:TODO`）タスクがある場合: 次のターゲットタスクとして task_id を取得
 - どちらもない場合: **全タスク完了** → ループ正常終了
 
 > **41.1.2 前提**: `plans-watcher.sh` が flock で Plans.md を保護している場合、
@@ -451,7 +451,7 @@ fi
 Plans.md を更新:
 
 ```bash
-# cc:WIP → cc:完了 [{hash}] に更新
+# cc:wip（旧 cc:WIP も可）→ cc:done [{hash}] に更新
 HASH=$(git rev-parse --short HEAD)
 # Plans.md の該当タスク行を更新
 ```

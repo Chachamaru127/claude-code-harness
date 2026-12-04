@@ -1,6 +1,6 @@
 ---
 name: harness-progress
-description: "Generate a Progress Tracker HTML for non-engineer vibecoders to glance at session progress (cc:WIP / cc:TODO / cc:完了 counts, percentage, elapsed/estimated minutes, cost so far/estimate, drift alerts). Uses Plans.md as source of truth, renders a single-file HTML with auto-regeneration support. Use when user asks for progress overview, session status snapshot, dashboard, or says: progress tracker, 進捗確認, 進捗ボード, dashboard. Do NOT load for: actual implementation, code review, release work."
+description: "Generate a Progress Tracker HTML for non-engineer vibecoders to glance at session progress (cc:wip / cc:todo / cc:done counts, percentage, elapsed/estimated minutes, cost so far/estimate, drift alerts). Uses Plans.md as source of truth, renders a single-file HTML with auto-regeneration support. Use when user asks for progress overview, session status snapshot, dashboard, or says: progress tracker, 進捗確認, 進捗ボード, dashboard. Do NOT load for: actual implementation, code review, release work."
 ---
 
 # Harness Progress Tracker
@@ -22,8 +22,8 @@ Plan Brief / Acceptance Demo に続く 3 つ目の HTML surface で、**進行�
 > エンジニアじゃない vibecoder が **3 秒でブラウザで把握** できる HTML 1 枚を生成する。
 
 **やる**:
-- Plans.md の cc:TODO / cc:WIP / cc:完了 件数を集計
-- progress_pct (完了率) を計算 (cc:完了 ÷ 総タスク × 100)
+- Plans.md の `cc:todo` / `cc:wip` / `cc:done` を集計（旧 `cc:TODO` / `cc:WIP` / `cc:完了` も含む。`pm:*` は対象外）
+- progress_pct (完了率) を計算 (完了件数 ÷ (TODO + WIP + 完了) × 100)
 - 経過分数 / 推定総分数 / コスト so-far / コスト estimate を表示
 - drift alert を表示 (Phase 65.4.3 以降で populate)
 
@@ -42,11 +42,11 @@ state 欠損時の表示用既定値を実測の 0 と主張せず、元の計�
 ```yaml
 schema:        progress-snapshot.v1
 project:       <basename of git repo>
-current_task:  <cc:WIP の最初の項目 1 行サマリ、なければ空文字>
-progress_pct:  <0-100 の整数、cc:完了 ÷ 総タスク × 100 の四捨五入>
-todo_tasks:    [{number, title}]    ← cc:TODO のみ
-wip_tasks:     [{number, title}]    ← cc:WIP のみ
-done_tasks:    [{number, title, commit}]   ← cc:完了 [hash] のみ、hash は 7 chars
+current_task:  <cc:wip（旧 cc:WIP）の最初の項目 1 行サマリ、なければ空文字>
+progress_pct:  <0-100 の整数、完了件数 ÷ (TODO + WIP + 完了) × 100 の四捨五入>
+todo_tasks:    [{number, title}]    ← cc:todo / cc:TODO
+wip_tasks:     [{number, title}]    ← cc:wip / cc:WIP
+done_tasks:    [{number, title, commit}]   ← cc:done / cc:完了、commit は hash の先頭 7 文字（hash なしなら空文字）
 elapsed_minutes:          <int, state file から>
 estimated_total_minutes:  <int, state file から>
 cost_so_far_usd:          <float, state file から>

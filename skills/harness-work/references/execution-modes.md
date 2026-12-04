@@ -50,7 +50,7 @@ checkable results, not private reasoning transcripts or unsupported success.
 
 Use for one task. The parent session implements directly, validates, runs the
 review loop, commits unless `--no-commit` is set, and marks `Plans.md`
-`cc:完了 [hash]`.
+`cc:done [hash]`.
 
 ## Parallel
 
@@ -126,7 +126,7 @@ Contract」for the full field list.
 12. Run the automatic review stage — see [review-loop.md](review-loop.md). When `sprint-contract.json`'s `reviewer_profile` is `runtime`, also run `bash "${HARNESS_PLUGIN_ROOT}/scripts/run-contract-review-checks.sh"`.
 13. Normalize the review artifact with `bash "${HARNESS_PLUGIN_ROOT}/scripts/write-review-result.sh"` (pass `--browser-result` for the browser profile; `browser_verdict == PENDING_BROWSER` keeps the static verdict).
 14. `git commit` (skip with `--no-commit`).
-15. Mark `cc:完了 [hash]`, clear the presence declaration, record the short commit hash.
+15. Mark `cc:done [hash]`, clear the presence declaration, record the short commit hash.
 16. Render the rich completion report — see the `Completion Report Output Contract` in the main `SKILL.md` and [completion-report.md](completion-report.md).
 17. On test/CI failure after completion, see [failure-reticketing.md](failure-reticketing.md).
 
@@ -207,7 +207,7 @@ for task in execution_order:
     if verdict == "APPROVE":
         cherry-pick latest_commit onto trunk (skip if already an ancestor — re-entry guard)
         remove the worker's worktree; delete the feature branch
-        Plans.md: task.status = "cc:完了 [{hash}]"
+        Plans.md: task.status = "cc:done [{hash}]"
         bash "${HARNESS_PLUGIN_ROOT}/scripts/auto-checkpoint.sh" "${task.number}" "${HASH}" "${contract_path}" "${REVIEW_RESULT_PATH}" || true  # fail-open
     else:
         escalate to the user
@@ -219,4 +219,4 @@ for task in execution_order:
 
 1. Aggregate the commit log for all tasks.
 2. Render the rich completion report (Breezing template in [completion-report.md](completion-report.md)).
-3. Confirm every task in `Plans.md` reached `cc:完了`.
+3. Confirm every task in `Plans.md` reached `cc:done` (legacy `cc:完了` is also accepted).

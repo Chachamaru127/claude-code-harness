@@ -301,13 +301,13 @@ Purpose: [このフェーズが解く課題を 1 行で]
 ```markdown
 | Task | 内容 | DoD | Depends | Status |
 |------|------|-----|---------|--------|
-| 1.1  | ... | ... | - | cc:完了 [a1b2c3d] |
+| 1.1  | ... | ... | - | cc:done [a1b2c3d] |
 | 1.2  | ... | ... | 1.1 | cc:TODO |
 ```
 
-- **形式**: `cc:完了 [7文字hash]`
+- **形式**: `cc:done [7文字hash]`
 - **付与タイミング**: `harness-work` Solo Step 7 で自動付与
-- **後方互換**: hash なし `cc:完了` も引き続き有効
+- **後方互換**: hash の有無を問わず旧 `cc:完了` も引き続き有効
 
 ### 影響ファイル一覧
 
@@ -316,7 +316,7 @@ v3 フォーマットに関連するファイル:
 | ファイル | 影響 |
 |---------|------|
 | `skills/harness-plan/references/create.md` | Step 6 テンプレートに Purpose 行を追加 |
-| `skills/harness-plan/references/sync.md` | 差分検出で `cc:完了 [hash]` 形式を認識 |
+| `skills/harness-plan/references/sync.md` | 差分検出で `cc:done [hash]` と旧 `cc:完了 [hash]` 形式を認識 |
 | `skills/harness-work/SKILL.md` | Solo Step 7 で hash 付与、失敗時再チケット化 |
 | `skills/harness-sync/SKILL.md` | --snapshot でスナップショット保存 |
 | `skills/breezing/SKILL.md` | Progress Feed で進捗表示 |

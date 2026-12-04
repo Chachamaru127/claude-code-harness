@@ -137,7 +137,7 @@ echo "  アーカイブ: $ARCHIVE_COUNT"
 
 ## 🟢 完了タスク
 
-<!-- cc:完了, pm:確認済（互換: cursor:確認済） のタスクをここに記載 -->
+<!-- cc:done, pm:approved（読取互換: cc:完了, pm:確認済, cursor:確認済） のタスクをここに記載 -->
 
 {{TASKS_DONE}}
 
@@ -158,10 +158,10 @@ echo "  アーカイブ: $ARCHIVE_COUNT"
 | `pm:依頼中` | PM から依頼されたタスク（互換: cursor:依頼中） |
 | `cc:TODO` | Claude Code 未着手 |
 | `cc:WIP` | Claude Code 作業中 |
-| `cc:完了` | Claude Code 完了（確認待ち） |
-| `pm:確認済` | PM 確認完了（互換: cursor:確認済） |
+| `cc:done` | Claude Code 完了（確認待ち、旧 `cc:完了` も読取可） |
+| `pm:approved` | PM 確認完了（読取互換: `pm:確認済`, `cursor:確認済`） |
 | `cursor:依頼中` | （互換）pm:依頼中 と同義 |
-| `cursor:確認済` | （互換）pm:確認済 と同義 |
+| `cursor:確認済` | （読取互換）`pm:approved` と同義 |
 | `blocked` | ブロック中（理由を併記） |
 
 ---

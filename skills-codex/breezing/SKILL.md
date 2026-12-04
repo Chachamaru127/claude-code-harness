@@ -369,7 +369,7 @@ for task in execution_order:
         commit_hash = git("-C", worktree_path, "rev-parse", "HEAD")
         git cherry-pick --no-commit {TASK_BASE_REF}..{commit_hash}
         git commit -m "{task.内容}"
-        Plans.md: task.status = "cc:完了 [{short_hash}]"
+        Plans.md: task.status = "cc:done [{short_hash}]"
     else:
         → ユーザーにエスカレーション（Plans.md は cc:WIP のまま）
         → 後続タスクも停止

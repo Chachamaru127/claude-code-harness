@@ -59,7 +59,7 @@ description: "Generate a Plan Brief HTML for non-engineer vibecoders before impl
     { "id": "string", "title": "string", "relevance": "string" }
   ],
   "similar_past_plans": [
-    { "archive_path": "string", "phase": "string", "outcome": "cc:完了|cc:WIP|cc:TODO|skipped", "relevance": "string" }
+    { "archive_path": "string", "phase": "string", "outcome": "cc:done|cc:完了|cc:WIP|cc:TODO|skipped", "relevance": "string" }
   ],
   "project": "string",
   "generated_at": "ISO8601"

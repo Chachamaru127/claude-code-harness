@@ -340,10 +340,10 @@ backend=`cursor` / `codex` の場合は native Worker spawn を使わず、task 
    - APPROVE で次ステップへ。self-check だけでは完了を確定しない
 10. `bash "${HARNESS_PLUGIN_ROOT}/scripts/write-review-result.sh"` で review artifact を正規化して保存（browser profile は `--browser-result` を渡し、`browser_verdict == PENDING_BROWSER` の時は static verdict を採用）
 11. `git commit` で自動コミット（`--no-commit` で省略可）
-12. タスクを `cc:完了` に更新（commit hash 付与）
+12. タスクを `cc:done` に更新（commit hash 付与）
    - `git log --oneline -1` で直近の commit hash（短縮形 7 文字）を取得
-   - Plans.md の Status を `cc:完了 [a1b2c3d]` 形式で更新
-   - commit がない場合（`--no-commit` 時）は hash なしで `cc:完了` のみ
+   - Plans.md の Status を `cc:done [a1b2c3d]` 形式で更新
+   - commit がない場合（`--no-commit` 時）は hash なしで `cc:done` のみ
 13. **リッチ完了報告**（`Completion Report Output Contract` と `references/completion-report.md` を参照）
 14. **失敗時の自動再計画**（テスト/CI 失敗時のみ）:
     - テスト実行結果を確認
@@ -604,7 +604,7 @@ for task in execution_order:
             git worktree remove {worker_result.worktreePath} --force
         if worker_result.branch and worker_result.branch not in ["main", "master"] and worker_result.branch != TRUNK:
             git branch -D {worker_result.branch}
-        Plans.md: task.status = "cc:完了 [{hash}]"
+        Plans.md: task.status = "cc:done [{hash}]"
         # auto-checkpoint 記録（冪等性ガード (c)）
         # Plans.md 書き換え直後に呼ぶ。失敗しても fail-open（|| true）でループを止めない
         HASH=$(git rev-parse --short HEAD)
@@ -675,7 +675,7 @@ node "${HARNESS_PLUGIN_ROOT}/scripts/generate-sprint-contract.js" 32.1.1
 **Phase C: Post-delegate（統合・報告）**:
 1. 全タスクの commit log を集計
 2. **リッチ完了報告**（`Completion Report Output Contract` と `references/completion-report.md` の Breezing テンプレート）を出力
-3. Plans.md の最終確認（全タスク cc:完了 になっているか）
+3. Plans.md の最終確認（全タスクが `cc:done` または旧 `cc:完了` になっているか）
 
 ## CI 失敗時の対応
 
@@ -694,7 +694,7 @@ CI が失敗した場合:
 
 | 条件 | アクション |
 |------|----------|
-| `cc:完了` 後にテスト失敗 | 修正タスク案を state に保存し、承認を待つ |
+| `cc:done` / 旧 `cc:完了` 後にテスト失敗 | 修正タスク案を state に保存し、承認を待つ |
 | CI 失敗（3回未満） | 修正を実施し、失敗カウントをインクリメント |
 | CI 失敗（3回目） | 修正タスク案を提示 + エスカレーション |
 
@@ -814,7 +814,7 @@ Breezing モードでは **Lead** がレビューループを実行する（上�
 2. Lead が Codex exec でレビュー（優先）/ Reviewer agent（フォールバック）
 3. REQUEST_CHANGES → Lead が `send_input` で Worker に修正指示し、`wait_agent` で再応答を待つ → Worker が amend
 4. 修正後、再レビュー（`MAX_REVIEWS = read_contract(contract_path, ".review.max_iterations") or 3` 回まで）
-5. APPROVE → Lead が trunk（デフォルトブランチ）に cherry-pick → Plans.md を `cc:完了 [{hash}]` に更新
+5. APPROVE → Lead が trunk（デフォルトブランチ）に cherry-pick → Plans.md を `cc:done [{hash}]` に更新
 
 ## Completion Report Output Contract
 

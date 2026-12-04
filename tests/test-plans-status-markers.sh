@@ -134,6 +134,26 @@ if grep -q 'update Plans.md.*cc:完了 \[<commit>\]' "${PROJECT_ROOT}/scripts/co
   exit 1
 fi
 
+# Skill writer instructions and examples must not reintroduce legacy completion writes.
+# Reader notes such as `cc:done` (legacy `cc:完了`) are intentionally allowed.
+if grep -nE 'cc:完了[[:space:]]*\[|[|][[:space:]]*`?cc:完了`?[[:space:]]*[|]|cc:完了`? に(更新|変更)' \
+  "${PROJECT_ROOT}/skills/breezing/SKILL.md" \
+  "${PROJECT_ROOT}/skills/harness-loop/SKILL.md" \
+  "${PROJECT_ROOT}/skills/harness-loop/references/flow.md" \
+  "${PROJECT_ROOT}/skills/harness-plan/SKILL.md" \
+  "${PROJECT_ROOT}/skills/harness-work/SKILL.md" \
+  "${PROJECT_ROOT}/skills/harness-work/references/"{execution-modes,review-loop}.md \
+  "${PROJECT_ROOT}/skills-codex/"{breezing,harness-work}/SKILL.md; then
+  echo "[FAIL] skill writer instructions must use cc:done" >&2
+  exit 1
+fi
+
+if grep -nE '^[|].*[|][[:space:]]*cc:完了|^- \*\*形式\*\*: `cc:完了' \
+  "${PROJECT_ROOT}/skills/harness-plan/references/create.md"; then
+  echo "[FAIL] task creation examples must use cc:done" >&2
+  exit 1
+fi
+
 grep -q 'cc:done' "${PROJECT_ROOT}/templates/Plans.md.template"
 grep -q 'cc:done' "${PROJECT_ROOT}/templates/locales/ja/Plans.md.template"
 if grep -qE '^- \[[ x]\].*cc:完了' "${PROJECT_ROOT}/templates/Plans.md.template"; then
