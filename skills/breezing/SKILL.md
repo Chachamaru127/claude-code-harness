@@ -452,7 +452,7 @@ Breezing モードでもレビューは **Codex exec 優先 → 内部 Reviewer 
 - `verified:true` や非空の文章だけを実証と扱わず、参照先の差分、失敗出力、必須チェック結果を照合する。判断理由と証拠を求め、内部の思考過程は求めない
 - Lead が Codex exec でレビュー（120s タイムアウト、フォールバック: Reviewer agent）
 - REQUEST_CHANGES → Lead が SendMessage で Worker に修正指示、Worker が amend（最大 `MAX_REVIEWS` 回。`MAX_REVIEWS = read_contract(contract_path, ".review.max_iterations") or 3`）
-- APPROVE → **Lead** が main に cherry-pick → Plans.md を `cc:完了 [{hash}]` に更新
+- APPROVE → **Lead** が main に cherry-pick → Plans.md を `cc:done [{hash}]` に更新
 
 ### 完了報告（Phase C — Lead が生成）
 
@@ -460,7 +460,7 @@ Breezing モードでもレビューは **Codex exec 優先 → 内部 Reviewer 
 
 1. `git log --oneline {base_ref}..HEAD` で全 cherry-pick コミットを収集
 2. `git diff --stat {base_ref}..HEAD` で全体の変更規模を取得
-3. Plans.md の `cc:TODO` / `cc:WIP` 残タスクを抽出
+3. Plans.md の `cc:todo` / `cc:wip`（旧 `cc:TODO` / `cc:WIP` も可）の残タスクを抽出
 4. `harness-work` の `Completion Report Output Contract` と `references/completion-report.md` の Breezing テンプレートに従い出力
 
 > **生成者は Lead**。Worker や hook ではない。Lead が Phase C で git + Plans.md を読んで生成する。

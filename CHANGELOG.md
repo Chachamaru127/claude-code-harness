@@ -17,6 +17,8 @@ Engineering-only phase/task bookkeeping stays in that archive. Existing comparis
 
 - `/harness-progress` now renders its HTML in English when `i18n.language` is `en` (the default). `render-html.sh` picks a `<name>.<locale>.html.template` when one exists and otherwise falls back to the existing template; only the progress template has an English version so far.
 
+- Skills now write `cc:done` (and `pm:approved` for PM approval). Sync, Plan Brief, and Progress continue to read legacy completion markers without rewriting existing plans.
+
 ## [5.16.0] - 2026-10-15
 
 ### Changed

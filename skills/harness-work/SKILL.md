@@ -291,10 +291,10 @@ backend=`cursor` / `codex` の場合は native Worker spawn を使わず、task 
 
 ### Solo モード（1 件時の自動選択）
 
-Plans.md 読み込みから `cc:完了 [hash]` までの 1〜17 ステップ完全版は
+Plans.md 読み込みから `cc:done [hash]` までの 1〜17 ステップ完全版は
 [references/execution-modes.md#solo-detailed-steps](${CLAUDE_SKILL_DIR}/references/execution-modes.md) を参照。
 要点: **仕様正本 preflight** で spec SSOT の有無を確認し `spec_path` を Worker/Reviewer に渡す。plan-time 事前確認を適用し、
-work 中の宣言済み事項起因 `AskUserQuestion` はゼロにする。TDD Red → sprint-contract → 実装 → レビューループ → commit → `cc:完了` の順で進める。
+work 中の宣言済み事項起因 `AskUserQuestion` はゼロにする。TDD Red → sprint-contract → 実装 → レビューループ → commit → `cc:done` の順で進める。
 
 ### Parallel モード（2〜3 件時の自動選択 / `--parallel N` で強制）
 

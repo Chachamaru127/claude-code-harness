@@ -96,7 +96,7 @@ PROJECT=$(tail -1 .claude/state/agent-trace.jsonl 2>/dev/null | \
 |------------|----------|
 | 完了済みなのに `cc:WIP` | DoD・必須チェック・必要な review の証拠 vs マーカー |
 | 着手済みなのに `cc:TODO` | 変更ファイル vs マーカー |
-| `cc:完了` なのに未コミット | git status vs マーカー |
+| `cc:done`（旧 `cc:完了`）なのに未コミット | git status vs マーカー |
 
 ## Step 3: Plans.md 更新提案
 
@@ -108,7 +108,7 @@ Plans.md 更新が必要です
 
 | Task | 現在 | 変更後 | 理由 |
 |------|------|--------|------|
-| XX   | cc:WIP | cc:完了 | DoD・必須チェック・review の証拠を確認済み |
+| XX   | cc:WIP | cc:done | DoD・必須チェック・review の証拠を確認済み |
 | YY   | cc:TODO | cc:WIP | ファイル編集済み |
 ```
 
@@ -123,8 +123,8 @@ Plans.md 更新が必要です
 |----------|------|
 | 未着手 (cc:TODO) | {{count}} |
 | 作業中 (cc:WIP) | {{count}} |
-| 完了 (cc:完了) | {{count}} |
-| PM確認済 (pm:確認済) | {{count}} |
+| 完了 (cc:done / cc:完了) | {{count}} |
+| PM確認済 (pm:approved / pm:確認済) | {{count}} |
 
 **進捗率**: {{percent}}%
 
@@ -206,14 +206,14 @@ SNAPSHOT_FILE="${SNAPSHOT_DIR}/progress-$(date -u +%Y%m%dT%H%M%SZ).json"
 
 ## Step 6: レトロスペクティブ（デフォルト ON）
 
-`cc:完了` タスクが 1 件以上あれば自動的に振り返りを実行する。
+`cc:done`（旧 `cc:完了` も含む）タスクが 1 件以上あれば自動的に振り返りを実行する。
 `--no-retro` で明示的にスキップ可能。
 
 ### Step R1: 完了タスク収集
 
 ```bash
-# Plans.md から cc:完了 / pm:確認済 のタスクを抽出
-grep -E 'cc:完了|pm:確認済' Plans.md
+# Plans.md から完了・PM 確認済タスクを抽出（旧マーカーも含む）
+grep -iE 'cc:(done|完了)|pm:(approved|確認済)' Plans.md
 
 # 直近の完了コミット履歴
 git log --oneline --since="7 days ago"

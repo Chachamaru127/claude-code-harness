@@ -171,14 +171,14 @@ cat > "$FIXTURE2" <<'PLANS'
 | Task | 内容 | DoD | Depends | Status |
 |------|------|-----|---------|--------|
 | 1 | task 1 | dod | - | cc:完了 [aaaaaaa] |
-| 2 | task 2 | dod | - | cc:完了 [bbbbbbb] |
+| 2 | task 2 | dod | - | cc:done [bbbbbbb] |
 PLANS
 
 SNAP2="$TMP_DIR/snap2.json"
 bash "$SNAPSHOT_SCRIPT" --plans "$FIXTURE2" --project "case2" > "$SNAP2"
 
-if jq -e '.progress_pct == 100 and (.done_tasks | length == 2) and .current_task == ""' "$SNAP2" >/dev/null; then
-  pass "(c) Case 2 (all done): progress_pct=100, current_task空"
+if jq -e '.progress_pct == 100 and [.done_tasks[].commit] == ["aaaaaaa", "bbbbbbb"] and .current_task == ""' "$SNAP2" >/dev/null; then
+  pass "(c) Case 2 (all done): both marker forms retain their commit hashes"
 else
   fail "(c) Case 2: incorrect"
 fi
@@ -212,6 +212,8 @@ cat > "$FIXTURE4" <<'PLANS'
 | 2 | task 2 | dod | - | pm:依頼中 |
 | 3 | task 3 | dod | - | pm:確認済 |
 | 4 | task 4 | dod | - | cc:TODO |
+| 5 | task 5 | dod | - | pm:requested |
+| 6 | task 6 | dod | - | pm:approved |
 PLANS
 
 SNAP4="$TMP_DIR/snap4.json"

@@ -31,13 +31,13 @@
     },
     "current_task": {
       "type": "string",
-      "description": "現在進行中のタスク 1 行サマリ (cc:WIP の最初の項目)。WIP がない場合は空文字"
+      "description": "現在進行中のタスク 1 行サマリ (cc:wip または旧 cc:WIP の最初の項目)。WIP がない場合は空文字"
     },
     "progress_pct": {
       "type": "integer",
       "minimum": 0,
       "maximum": 100,
-      "description": "完了率 (cc:完了 ÷ (TODO+WIP+完了) × 100、四捨五入)"
+      "description": "完了率 (cc:done と旧 cc:完了 の件数 ÷ (TODO+WIP+完了) × 100、四捨五入。pm:* は対象外)"
     },
     "todo_tasks": {
       "type": "array",
@@ -72,7 +72,7 @@
         "properties": {
           "number": {"type": "string"},
           "title": {"type": "string"},
-          "commit": {"type": "string", "description": "cc:完了 [hash] の hash 部分 (7 chars)"}
+          "commit": {"type": "string", "description": "cc:done または旧 cc:完了 の hash の先頭 7 文字。hash なしなら空文字"}
         }
       }
     },
