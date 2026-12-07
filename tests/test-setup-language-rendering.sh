@@ -128,6 +128,7 @@ assert_no_placeholders "$ja_project/Plans.md"
   bash "$PROJECT_ROOT/scripts/setup-hook.sh" init >/dev/null
 )
 assert_contains "$hook_default_project/AGENTS.md" "# AGENTS.md - Development Flow Overview"
+assert_contains "$hook_default_project/AGENTS.md" 'pm:requested -> cc:wip -> cc:done -> pm:approved'
 assert_contains "$hook_default_project/CLAUDE.md" "# CLAUDE.md - Claude Code Instructions"
 assert_contains "$hook_default_project/Plans.md" "# Plans.md - Task Tracking"
 assert_contains "$hook_default_project/.claude-code-harness.config.yaml" "language: en"
@@ -140,6 +141,7 @@ assert_no_placeholders "$hook_default_project/Plans.md"
   CLAUDE_CODE_HARNESS_LANG=ja bash "$PROJECT_ROOT/scripts/setup-hook.sh" init >/dev/null
 )
 assert_contains "$hook_ja_project/AGENTS.md" "# AGENTS.md - 開発フロー概要"
+assert_contains "$hook_ja_project/AGENTS.md" 'pm:requested → cc:wip → cc:done → pm:approved'
 assert_contains "$hook_ja_project/CLAUDE.md" "# CLAUDE.md - Claude Code 実行指示書"
 assert_contains "$hook_ja_project/Plans.md" "# Plans.md - タスク管理"
 assert_contains "$hook_ja_project/.claude-code-harness.config.yaml" "language: ja"

@@ -32,30 +32,30 @@ echo -e "${GREEN}✓${NC} バックアップ作成: $BACKUP_DIR/Plans.md.backup"
 # 変更カウント
 CHANGES=0
 
-# 1. cursor:WIP → pm:依頼中（PMレビュー待ち状態として解釈）
+# 1. cursor:WIP → pm:requested（PMレビュー待ち状態として解釈）
 # Note: cursor:WIP は通常「PM(Cursor)がレビュー中」を意味する
-# 新フォーマットでは pm:依頼中（実装完了→PMレビュー待ち）に相当
+# 新フォーマットでは pm:requested（実装完了→PMレビュー待ち）に相当
 if grep -qE 'cursor:WIP' "$PLANS_FILE" 2>/dev/null; then
   echo -e "${YELLOW}→${NC} cursor:WIP を検出"
   if [ "$DRY_RUN" = "false" ]; then
-    sed -i '' 's/cursor:WIP/pm:依頼中/g' "$PLANS_FILE" 2>/dev/null || \
-    sed -i 's/cursor:WIP/pm:依頼中/g' "$PLANS_FILE"
-    echo -e "  ${GREEN}✓${NC} cursor:WIP → pm:依頼中 に変換"
+    sed -i '' 's/cursor:WIP/pm:requested/g' "$PLANS_FILE" 2>/dev/null || \
+    sed -i 's/cursor:WIP/pm:requested/g' "$PLANS_FILE"
+    echo -e "  ${GREEN}✓${NC} cursor:WIP → pm:requested に変換"
   else
-    echo -e "  [DRY RUN] cursor:WIP → pm:依頼中 に変換予定"
+    echo -e "  [DRY RUN] cursor:WIP → pm:requested に変換予定"
   fi
   ((CHANGES++))
 fi
 
-# 2. cursor:完了 → pm:確認済
+# 2. cursor:完了 → pm:approved
 if grep -qE 'cursor:完了' "$PLANS_FILE" 2>/dev/null; then
   echo -e "${YELLOW}→${NC} cursor:完了 を検出"
   if [ "$DRY_RUN" = "false" ]; then
-    sed -i '' 's/cursor:完了/pm:確認済/g' "$PLANS_FILE" 2>/dev/null || \
-    sed -i 's/cursor:完了/pm:確認済/g' "$PLANS_FILE"
-    echo -e "  ${GREEN}✓${NC} cursor:完了 → pm:確認済 に変換"
+    sed -i '' 's/cursor:完了/pm:approved/g' "$PLANS_FILE" 2>/dev/null || \
+    sed -i 's/cursor:完了/pm:approved/g' "$PLANS_FILE"
+    echo -e "  ${GREEN}✓${NC} cursor:完了 → pm:approved に変換"
   else
-    echo -e "  [DRY RUN] cursor:完了 → pm:確認済 に変換予定"
+    echo -e "  [DRY RUN] cursor:完了 → pm:approved に変換予定"
   fi
   ((CHANGES++))
 fi

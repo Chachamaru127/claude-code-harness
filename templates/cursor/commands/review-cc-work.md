@@ -21,7 +21,7 @@ description: Claude Codeの作業をレビューし、承認/修正指示をハ�
 
 | 判定 | 条件 | 次のアクション |
 |------|------|---------------|
-| **approve** | 受入条件を満たす | Plans.md の該当タスクを `pm:確認済` に変更 → コミット指示 → **ここで終了**（次タスクはユーザーの明示要求がある場合のみ） |
+| **approve** | 受入条件を満たす | Plans.md の該当タスクを `pm:approved` に変更 → コミット指示 → **ここで終了**（次タスクはユーザーの明示要求がある場合のみ） |
 | **request_changes** | 修正が必要 | 修正指示をまとめる → ハンドオフ生成 |
 
 > **Commit Pending の場合**: 完了報告に「Commit Status: Pending PM Approval」が含まれている場合、approve 時のハンドオフに **コミット指示を必ず含める**こと（後述の approve テンプレート参照）。
@@ -44,7 +44,7 @@ description: Claude Codeの作業をレビューし、承認/修正指示をハ�
 - （1〜3点）
 
 **Plans.md 更新**:
-- `[タスク名]` → `pm:確認済` に変更（approveの場合）
+- `[タスク名]` → `pm:approved` に変更（approveの場合）
 ```
 
 ### Hand off to Claude（必ず出力）
@@ -80,7 +80,7 @@ ultrathink
 
 ユーザーが「次タスクに進めて」「続けて」等を明示した場合にのみ、以下のテンプレートを使用：
 
-@Plans.md から次の `cc:TODO` または `pm:依頼中` タスクを分析し、以下を生成：
+@Plans.md から次の `cc:todo` または `pm:requested`（旧 `cc:TODO` / `pm:依頼中` も読取可）タスクを分析し、以下を生成：
 
 ~~~markdown
 /harness:core:work
@@ -163,7 +163,7 @@ Claude Code 完了報告
    ↓         ↓
 approve   request_changes
    ↓         ↓
-pm:確認済   修正指示作成
+pm:approved   修正指示作成
    ↓         ↓
 commit      ハンドオフ生成
    ↓         ↓

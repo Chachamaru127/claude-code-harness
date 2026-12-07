@@ -154,6 +154,49 @@ if grep -nE '^[|].*[|][[:space:]]*cc:完了|^- \*\*形式\*\*: `cc:完了' \
   exit 1
 fi
 
+# Exercise the filter from Worker NG-1, rather than a second copy of its regex.
+worker_filter=$(awk '/^  CC_MARKER_DIFF=/{guard=1} guard && /^  ```/{exit} guard' "${PROJECT_ROOT}/agents/worker.md")
+check_worker_diff() (
+  # Supply one diff line; run the same assignment used at preflight.
+  git() { printf '%s\n' "$row"; }
+  export PLANS_PATH=Plans.md
+  eval "$worker_filter"
+  printf '%s' "$CC_MARKER_DIFF"
+)
+for marker in cc:todo cc:wip cc:done cc:TODO cc:WIP cc:完了 cc:不要 cc:保留; do
+  for sign in + -; do
+    row="${sign}| 1 | work | - | - | $marker [abc1234] |"
+    assert_eq "$(check_worker_diff)" "$row" "Worker guard recognizes $sign $marker"
+  done
+done
+for row in '+| 1 | work | - | - | cc:完了（検証済み） |' '-| 1 | work | - | - | `cc:done` [abc1234] |'; do
+  assert_eq "$(check_worker_diff)" "$row" 'Worker guard recognizes annotated status cells'
+done
+for row in '+mention cc:done' '+| 1 | cc:done | - | - | pm:approved |' '+| 1 | work | - | - | cc:done-later |'; do
+  assert_eq "$(check_worker_diff)" '' 'Worker guard ignores non-status mentions'
+done
+
+# These are writer instructions shipped by setup and the PM clients, not readers.
+for file in templates/{,locales/ja/}AGENTS.md.template templates/rules/{plans-management,workflow}.md.template; do
+  grep -Fq 'cc:done' "$PROJECT_ROOT/$file"
+  grep -Fq 'pm:approved' "$PROJECT_ROOT/$file"
+  if grep -nE 'cc:完了|pm:確認済' "$PROJECT_ROOT/$file" | grep -viE 'legacy|旧'; then
+    echo "[FAIL] $file instructs new projects to write legacy markers" >&2
+    exit 1
+  fi
+done
+for file in templates/{cursor,opencode}/commands/review-cc-work.md opencode/commands/pm/review-cc-work.md; do
+  grep -Fq 'pm:approved` に変更' "$PROJECT_ROOT/$file"
+  if grep -Fq 'pm:確認済' "$PROJECT_ROOT/$file"; then
+    echo "[FAIL] $file emits legacy PM approval" >&2
+    exit 1
+  fi
+done
+
+printf '| 1 | migrate | - | - | cursor:完了 |\n' > "$TMP_DIR/legacy.md"
+(cd "$TMP_DIR" && bash "$PROJECT_ROOT/scripts/plans-format-migrate.sh" legacy.md >/dev/null)
+assert_eq "$(<"$TMP_DIR/legacy.md")" '| 1 | migrate | - | - | pm:approved |' 'migration writes canonical approval'
+
 grep -q 'cc:done' "${PROJECT_ROOT}/templates/Plans.md.template"
 grep -q 'cc:done' "${PROJECT_ROOT}/templates/locales/ja/Plans.md.template"
 if grep -qE '^- \[[ x]\].*cc:完了' "${PROJECT_ROOT}/templates/Plans.md.template"; then

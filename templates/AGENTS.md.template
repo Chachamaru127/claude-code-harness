@@ -91,19 +91,19 @@ project explicitly adds tested aliases.
 
 | Marker | Meaning | Set by |
 |--------|---------|--------|
-| `pm:依頼中` | PM requested work (compatible with `cursor:依頼中`) | PM (Cursor / PM Claude) |
-| `cc:TODO` | Not started by Claude Code | Either agent |
-| `cc:WIP` | Claude Code is working | Claude Code |
-| `cc:完了` | Claude Code completed the work | Claude Code |
-| `pm:確認済` | PM confirmed completion (compatible with `cursor:確認済`) | PM (Cursor / PM Claude) |
-| `cursor:依頼中` | Compatibility alias for `pm:依頼中` | Cursor |
-| `cursor:確認済` | Compatibility alias for `pm:確認済` | Cursor |
+| `pm:requested` | PM requested work (compatible with `cursor:依頼中`) | PM (Cursor / PM Claude) |
+| `cc:todo` | Not started by Claude Code | Either agent |
+| `cc:wip` | Claude Code is working | Claude Code |
+| `cc:done` | Claude Code completed the work | Claude Code |
+| `pm:approved` | PM confirmed completion (compatible with `cursor:確認済`) | PM (Cursor / PM Claude) |
+| `cursor:依頼中` | Compatibility alias for `pm:requested` | Cursor |
+| `cursor:確認済` | Compatibility alias for `pm:approved` | Cursor |
 | `blocked` | Blocked | Either agent |
 
 ### State Flow
 
 ```
-pm:依頼中 -> cc:WIP -> cc:完了 -> pm:確認済
+pm:requested -> cc:wip -> cc:done -> pm:approved
 ```
 
 ---

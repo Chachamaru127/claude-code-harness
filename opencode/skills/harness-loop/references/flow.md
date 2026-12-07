@@ -107,7 +107,8 @@ fi
 
 ```bash
 # cc:wip / cc:todo（旧 cc:WIP / cc:TODO も可）から先頭タスクの task_id を特定
-grep -iE "cc:(wip|todo)" Plans.md | head -1
+task_id="$(awk -f "${HARNESS_PLUGIN_ROOT}/scripts/loop-task-id.awk" Plans.md)" || exit 1
+[ -n "${task_id}" ] || exit 0
 ```
 
 - `cc:wip`（旧 `cc:WIP`）タスクが残っている場合: 前サイクルで中断された可能性あり → task_id を取得して継続
