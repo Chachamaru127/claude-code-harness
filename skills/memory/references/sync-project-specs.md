@@ -45,14 +45,16 @@ Aligns project specs/docs (e.g., `Plans.md`, `AGENTS.md`, `.claude/rules/*`) wit
 
 ### 1. Marker Normalization
 
-- **Standard**: `pm:依頼中`, `pm:確認済`
-- **Compatible**: `cursor:依頼中`, `cursor:確認済` (treated as synonyms)
+- **Standard**: `pm:requested`, `pm:approved`
+- **Read compatibility**: `pm:依頼中`, `pm:確認済`, `cursor:依頼中`, `cursor:確認済`
 
 ### 2. State Transition Documentation
 
 ```
-pm:依頼中 → cc:WIP → cc:完了 → pm:確認済
+pm:requested → cc:wip → cc:done → pm:approved
 ```
+
+Existing rows with legacy markers (including `cc:WIP` and `cc:完了`) remain readable; do not rewrite them just to normalize markers.
 
 ### 3. Handoff Routes Addition
 

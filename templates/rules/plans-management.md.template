@@ -20,25 +20,25 @@ _harness_version: "2.5.27"
 
 | マーカー | 付与者 | 意味 |
 |---------|--------|------|
-| `pm:依頼中` | PM（Cursor/PM Claude） | タスクを依頼 |
-| `cc:TODO` | Claude Code | 未着手 |
-| `cc:WIP` | Claude Code | 作業中 |
-| `cc:完了` | Claude Code | 完了 |
-| `pm:確認済` | PM（Cursor/PM Claude） | レビュー完了 |
-| `cursor:依頼中` | Cursor | （互換）`pm:依頼中` と同義 |
-| `cursor:確認済` | Cursor | （互換）`pm:確認済` と同義 |
+| `pm:requested` | PM（Cursor/PM Claude） | タスクを依頼 |
+| `cc:todo` | Claude Code | 未着手 |
+| `cc:wip` | Claude Code | 作業中 |
+| `cc:done` | Claude Code | 完了 |
+| `pm:approved` | PM（Cursor/PM Claude） | レビュー完了 |
+| `cursor:依頼中` | Cursor | （互換）`pm:requested` と同義 |
+| `cursor:確認済` | Cursor | （互換）`pm:approved` と同義 |
 
 ## セクション構成
 
 ```markdown
 ## 🔴 進行中のタスク
-（cc:WIP のタスク）
+（cc:wip のタスク）
 
 ## 🟡 未着手のタスク
-（cc:TODO, pm:依頼中（互換: cursor:依頼中） のタスク）
+（cc:todo, pm:requested（互換: cursor:依頼中） のタスク）
 
 ## 🟢 完了タスク
-（cc:完了, pm:確認済（互換: cursor:確認済） のタスク）
+（cc:done, pm:approved（互換: cursor:確認済） のタスク）
 
 ## 📦 アーカイブ
 （古い完了タスク）
@@ -46,7 +46,7 @@ _harness_version: "2.5.27"
 
 ## 更新ルール
 
-1. **即時更新**: タスク開始時に `cc:WIP`、完了時に `cc:完了` を即座に付与
+1. **即時更新**: タスク開始時に `cc:wip`、完了時に `cc:done` を即座に付与
 2. **サマリー記載**: 完了時は作業内容のサマリーを追記
 3. **日付記録**: 完了セクションには日付を記載 `(YYYY-MM-DD)`
 4. **アーカイブ**: 7日以上前の完了タスクは📦アーカイブへ移動
@@ -64,9 +64,9 @@ _harness_version: "2.5.27"
 大規模プロジェクトでは以下の記法を**オプション**で使用可能：
 
 ```markdown
-- [ ] T001: 認証機能 `cc:TODO`
-- [ ] T002: ユーザーAPI `cc:TODO` depends:T001
-- [ ] T003: 商品API `cc:TODO` [P]
+- [ ] T001: 認証機能 `cc:todo`
+- [ ] T002: ユーザーAPI `cc:todo` depends:T001
+- [ ] T003: 商品API `cc:todo` [P]
 ```
 
 | 記法 | 意味 |

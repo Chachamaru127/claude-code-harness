@@ -26,6 +26,41 @@ fail() {
 
 [ -f "${FLOW_FILE}" ] || fail "flow.md が見つかりません"
 
+# Execute the shipped pickup step from a host project, not the plugin directory.
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
+pickup() (
+  cd "$TMP_DIR"
+  export HARNESS_PLUGIN_ROOT="$PROJECT_ROOT"
+  awk '/^### Step 1:/{step=1} step && /^```bash$/{code=1; next} code && /^```$/{exit} code' "$FLOW_FILE" > pickup.sh
+  bash -eu -c 'source ./pickup.sh; printf "%s" "${task_id:-}"'
+)
+cat > "$TMP_DIR/Plans.md" <<'EOF'
+<!-- Add tasks with cc:wip here. -->
+| `cc:todo` / `cc:TODO` | Not started | Impl |
+| Example | Meaning | Owner | Notes | Status |
+| EXAMPLE | legend only | - | - | cc:wip |
+<!-- retired rows:
+| Task | Content | DoD | Depends | Status |
+| 1 | old | - | - | cc:todo |
+-->
+```markdown
+| ID | Task | DoD | Depends | Status |
+| 2 | example | - | - | cc:wip |
+```
+| Task | Content | DoD | Depends | Status |
+|------|---------|-----|---------|--------|
+| 3 | cc:wip | cc:todo | - | cc:done [abc1234] |
+| 4 | not a protocol value | - | - | cc:todo-later |
+EOF
+[ -z "$(pickup)" ] || fail 'picked a task from marker prose or an inactive row'
+for marker in cc:todo cc:wip cc:TODO cc:WIP; do
+  cp "$TMP_DIR/Plans.md" "$TMP_DIR/inactive.md"
+  printf '| T-5.1 | first | check A \\| B | - | %s |\n| 6 | second | - | - | cc:todo |\n' "$marker" >> "$TMP_DIR/Plans.md"
+  [ "$(pickup)" = 'T-5.1' ] || fail "did not extract the first task ID for $marker"
+  mv "$TMP_DIR/inactive.md" "$TMP_DIR/Plans.md"
+done
+
 grep -q 'CONTRACT_PATH=".claude/state/contracts/${task_id}.sprint-contract.json"' "${FLOW_FILE}" \
   || fail "Step 2 に CONTRACT_PATH 初期化がありません"
 

@@ -40,7 +40,7 @@ MIGRATION_NEEDED=false
 # 1. 廃止されたマーカーのチェック（cursor:WIP, cursor:完了）
 if grep -qE 'cursor:(WIP|完了)' "$PLANS_FILE" 2>/dev/null; then
   MIGRATION_NEEDED=true
-  ISSUES+=("\"cursor:WIP と cursor:完了 は廃止されました。pm:依頼中 / pm:確認済 に移行してください。\"")
+  ISSUES+=("\"cursor:WIP と cursor:完了 は廃止されました。pm:requested / pm:approved に移行してください。\"")
 fi
 
 # 2. マーカー凡例セクションのチェック

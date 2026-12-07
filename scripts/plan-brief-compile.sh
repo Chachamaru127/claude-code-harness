@@ -20,7 +20,7 @@
 #     "decisions":     [{"id": "D22", "title": "...", "relevance": "..."}, ...],
 #     "patterns":      [{"id": "P5",  "title": "...", "relevance": "..."}, ...],
 #     "plans_archive": [{"phase": "Phase 41", "archive_path": "...",
-#                         "outcome": "cc:完了|cc:WIP|cc:TODO|skipped",
+#                         "outcome": "cc:done|cc:完了|cc:WIP|cc:TODO|skipped",
 #                         "relevance": "..."}, ...]
 #   }
 # --mem-results が省略された場合は全て空配列扱い (confidence は DoD / D-P 成分のみ)。
@@ -134,7 +134,7 @@ DECISIONS_COUNT="$(jq '.decisions | length' "$NORM_MEM")"
 PATTERNS_COUNT="$(jq '.patterns | length' "$NORM_MEM")"
 DP_TOTAL=$((DECISIONS_COUNT + PATTERNS_COUNT))
 PAST_TOTAL="$(jq '.plans_archive | length' "$NORM_MEM")"
-PAST_DONE="$(jq '[.plans_archive[] | select(.outcome == "cc:完了")] | length' "$NORM_MEM")"
+PAST_DONE="$(jq '[.plans_archive[] | select(.outcome == "cc:done" or .outcome == "cc:完了")] | length' "$NORM_MEM")"
 
 if [[ "$PAST_TOTAL" -eq 0 ]]; then
   SCORE_DEP=20

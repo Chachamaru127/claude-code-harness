@@ -116,7 +116,7 @@
           "phase": { "type": "string" },
           "outcome": {
             "type": "string",
-            "enum": ["cc:完了", "cc:WIP", "cc:TODO", "skipped", "unknown"]
+            "enum": ["cc:done", "cc:完了", "cc:WIP", "cc:TODO", "skipped", "unknown"]
           },
           "relevance": { "type": "string" }
         }

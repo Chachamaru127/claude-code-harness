@@ -122,7 +122,7 @@ sprint contract input として `spec_path` / `lane` / `stage` を認識する�
 
 **NG-1: breezing mode の Worker は Plans.md の cc:* マーカーを書き換えない** (Issue #85 scope)
 
-> **By design**: solo / codex / loop mode の Worker が cc:完了 を自己更新する挙動は `skills/harness-work/SKILL.md` step 12 と `scripts/codex-loop.sh` の既存契約として残す。NG-1 を universal 化すると、これらのフローが完了手順を実行できなくなる。Issue #85 のスコープは「Lead が Phase C を司る breezing で Worker が介入する混乱」に限定される。
+> **By design**: solo / codex / loop mode の Worker が cc:done を自己更新する挙動は `skills/harness-work/SKILL.md` step 12 と `scripts/codex-loop.sh` の既存契約として残す。NG-1 を universal 化すると、これらのフローが完了手順を実行できなくなる。Issue #85 のスコープは「Lead が Phase C を司る breezing で Worker が介入する混乱」に限定される。
 
 - `mode == breezing` の場合のみ適用される規則。他 mode (`solo` / `codex` / `loop`) の Plans.md 更新 step は既存契約どおり維持する
 - Plans.md のパス判定は `scripts/config-utils.sh` の `get_plans_file_path` が返すパスと比較する:
@@ -137,28 +137,16 @@ sprint contract input として `spec_path` / `lane` / `stage` を認識する�
 - `mode == breezing` かつ `IS_PLANS_MATCH == 1` の場合、**さらに** diff で cc:* マーカー行が変更されているかを確認する:
   ```bash
   # preflight 時点の unstaged 変更と staged 変更の両方を見る (HEAD との差分)
-  # markdown table の status 列 ("| cc:XXX ... |" の形) のみ matching
-  # markdown table の最終カラムに cc:STATUS マーカーがある行のみマッチ
-  # 形式: "| ... | cc:TODO |" / "| ... | cc:WIP |" / "| ... | cc:完了 [hash] |"
-  # セル境界は次の | で検出: "cc:STATUS" の後 | が来るまでの内容 ([^|]*) を permissive に許可
-  # これにより日付・注記・URL・ハッシュ以外の注記付き suffix を全て捕捉できる
-  # status enum は実在 4 種 (完了/不要/TODO/WIP) + 将来用 保留 を網羅
-  # 検証済みケース:
-  #   (1) "cc:完了 [2026-04-18 検証] — 別フォルダでの..." → マッチ ✓
-  #   (2) "cc:不要 [2026-04-18] — 44.13.1 で..." → マッチ ✓
-  #   (3) "cc:完了 [d3e5c8c7 — 45.1.1 と同 commit で副次的に達成、別 commit 不要]" → マッチ ✓
-  #   (4) DoD 内 "cc:完了" は中間 | に阻まれ [^|]*\|\s*$ 不成立 → マッチしない ✓
-  #   (5) "+ cc:TODO 状態の..." (自然文) → .*\| 不成立 → マッチしない ✓
-  #   (6) desc cell 内 "cc:TODO を..." → 最終 cell は cc: なし → マッチしない ✓
+  # 最終 status セルの cc:* 遷移のみ。旧表記とハッシュ・注記付きの完了も検出する。
   CC_MARKER_DIFF="$(git diff HEAD -- "$PLANS_PATH" 2>/dev/null \
-    | grep -E '^[+-].*\|[[:space:]]*cc:(TODO|WIP|完了|不要|保留)[^|]*\|[[:space:]]*$' || true)"
+    | grep -Ei '^[+-][[:space:]]*\|.*\|[[:space:]]*`?cc:(todo|wip|done|完了|不要|保留)`?(([[:space:]]|\[|\(|（)[^|]*)?\|[[:space:]]*$' || true)"
   ```
 - `CC_MARKER_DIFF` が非空の場合（Worker が cc:* マーカー行を追加/変更/削除している）、タスクを abort して以下を返す:
   ```json
   { "status": "failed", "escalation_reason": "cc:* marker transitions are Lead-owned in Phase C (breezing mode)" }
   ```
 - `CC_MARKER_DIFF` が空の場合（Plans.md に触れているが cc:* マーカーは変更していない、例: `plans-format-migrate.sh` のような format 変更）は続行する
-- breezing の `cc:TODO` / `cc:WIP` / `cc:完了` 遷移は Lead の Phase C 責務であり、Worker はこれらのマーカーを変更しない
+- breezing の `cc:todo` / `cc:wip` / `cc:done` 遷移は Lead の Phase C 責務であり、Worker はこれらのマーカーを変更しない
 - 進捗マーカーの更新は cherry-pick 後に Lead が行う
 - Custom Plans path (`config-utils.sh: plans_file` override) にも `get_plans_file_path` 経由で対応する
 

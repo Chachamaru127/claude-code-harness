@@ -18,7 +18,7 @@ Harness の統合プランニングスキル。
 |------------|------------|------|
 | "計画を作って" / `/harness-plan create` | `create` | Spec delta / skip reason → Plans.md task 生成 |
 | "タスクを追加して" / `/harness-plan add` | `add` | Plans.md に新タスク追加 |
-| "完了にして" / `/harness-plan update` | `update` | タスクマーカーを cc:完了 に変更 |
+| "完了にして" / `/harness-plan update` | `update` | タスクマーカーを `cc:done` に変更 |
 | "今どこ？" / `/harness-plan sync` | `sync` | 実装とPlans.mdを照合・同期 |
 | `/harness-sync` | `sync` | 進捗確認（独立 sync surface と同等） |
 | `/harness-plan create` | `create` | spec.md / Plans.md 二正本の計画作成 |
@@ -282,14 +282,14 @@ product-impacting な追加では、上の「spec.md / Plans.md 二正本チェ�
 | コマンド | マーカー |
 |---------|---------|
 | `WIP` | `cc:WIP` |
-| `完了` / `done` | `cc:完了` |
+| `完了` / `done` | `cc:done` |
 | `blocked` | `blocked` |
 | `TODO` | `cc:TODO` |
 
 ### sync — 進捗同期
 
 実装状況と Plans.md を照合し、差分を検出・更新する（Plans.md 現状取得 → フォーマット検出 → git 状況取得 → agent trace 分析 → 差分検出 → マーカー修正提案 → 次アクション提示）。
-`cc:完了` タスクが 1 件以上あれば、見積もり精度・ブロック原因・スコープ変動を分析するレトロスペクティブをデフォルト ON で実行する（`sync --no-retro` でスキップ）。
+`cc:done`（旧 `cc:完了` も含む）タスクが 1 件以上あれば、見積もり精度・ブロック原因・スコープ変動を分析するレトロスペクティブをデフォルト ON で実行する（`sync --no-retro` でスキップ）。
 状況確認だけなら読み取りと報告で終える。同期更新を明示依頼された場合は証拠に一致する更新を進め、永続 memory 記録はその記録を明示依頼された場合だけ行う。
 Step 0-6 の完全版・harness-mem への記録手順は [references/sync.md](${CLAUDE_SKILL_DIR}/references/sync.md) を参照。
 
@@ -374,8 +374,8 @@ Plans.md の task には、TDD 判定を明示するタグを内容または DoD
 | `pm:依頼中` | PM から依頼済み |
 | `cc:TODO` | 未着手 |
 | `cc:WIP` | 作業中 |
-| `cc:完了` | Worker 作業完了 |
-| `pm:確認済` | PM レビュー完了 |
+| `cc:done` | Worker 作業完了（旧 `cc:完了` も読取可） |
+| `pm:approved` | PM レビュー完了（旧 `pm:確認済` も読取可） |
 | `blocked` | ブロック中（理由を必ず記載） |
 
 ### 計画確定後の導線（非エンジニア向け計画概要）

@@ -59,17 +59,17 @@ PROJECT=$(tail -1 .claude/state/agent-trace.jsonl 2>/dev/null | \
 |------------|----------|
 | 完了の候補なのに `cc:WIP` | DoD、必須検証、review artifact と実際の差分を照合 |
 | 着手の候補なのに `cc:TODO` | 変更ファイルと元の依頼を照合し、他タスクの編集を除外 |
-| `cc:完了` なのに未コミット | `--no-commit` の指定と完了証拠を確認 |
+| `cc:done`（旧 `cc:完了`）なのに未コミット | `--no-commit` の指定と完了証拠を確認 |
 
 commit は保存された変更の証拠であり、DoD 達成やレビュー合格の証拠にはならない。未取得の検証結果を合格や未実施と断定しない。
 
 ### Artifact Hash 後方互換
 
-`cc:完了 [a1b2c3d]` 形式（commit hash 付き）と `cc:完了`（hash なし）の両方を認識する。
+`cc:done` と旧 `cc:完了` は commit hash の有無にかかわらず認識する。
 
 **マッチングルール**:
-- `cc:完了` → hash なし完了として扱う
-- `cc:完了 [xxxxxxx]` → hash 付き完了として扱う。7 文字の短縮 hash を保持
+- `cc:done` / `cc:完了` → hash なし完了として扱う
+- `cc:done [xxxxxxx]` / `cc:完了 [xxxxxxx]` → hash 付き完了として扱う。7 文字の短縮 hash を保持
 - hash 付きの場合、`git log --oneline` と照合してコミットの存在を確認可能
 
 > **後方互換**: hash なし形式も引き続き有効。既存の Plans.md を破壊しない。
@@ -83,7 +83,7 @@ Plans.md 更新が必要です
 
 | Task | 現在 | 変更後 | 理由 |
 |------|------|--------|------|
-| XX   | cc:WIP | cc:完了 | DoD、必須検証、独立 review の証拠を確認済み |
+| XX   | cc:WIP | cc:done | DoD、必須検証、独立 review の証拠を確認済み |
 | YY   | cc:TODO | cc:WIP | ファイル編集済み |
 ```
 
@@ -98,8 +98,8 @@ Plans.md 更新が必要です
 |----------|------|
 | 未着手 (cc:TODO) | {{count}} |
 | 作業中 (cc:WIP) | {{count}} |
-| 完了 (cc:完了) | {{count}} |
-| PM確認済 (pm:確認済) | {{count}} |
+| 完了 (cc:done / cc:完了) | {{count}} |
+| PM確認済 (pm:approved / pm:確認済) | {{count}} |
 
 **進捗率**: {{percent}}%
 
@@ -130,14 +130,14 @@ Plans.md 更新が必要です
 
 ## Step 6: レトロスペクティブ（デフォルト ON）
 
-`sync` 実行時、`cc:完了` タスクが 1 件以上あれば自動的に振り返りを実行する。
+`sync` 実行時、`cc:done`（旧 `cc:完了` も含む）タスクが 1 件以上あれば自動的に振り返りを実行する。
 `--no-retro` で明示的にスキップ可能。
 
 ### Step R1: 完了タスク収集
 
 ```bash
-# Plans.md から cc:完了 / pm:確認済 のタスクを抽出
-grep -E 'cc:完了|pm:確認済' Plans.md
+# Plans.md から完了・PM 確認済タスクを抽出（旧マーカーも含む）
+grep -iE 'cc:(done|完了)|pm:(approved|確認済)' Plans.md
 
 # 直近の完了コミット履歴
 git log --oneline --since="7 days ago"
