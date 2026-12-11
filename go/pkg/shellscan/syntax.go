@@ -466,7 +466,7 @@ func scanDollarParen(s string, start int) (string, int, bool) {
 			if end < 0 {
 				return "", 0, false
 			}
-			if strings.TrimSpace(s[i:i+end]) == pending[0].terminator {
+			if matchesHeredocTerminator(s[i:i+end], pending[0]) {
 				pending = pending[1:]
 			}
 			i += end
@@ -493,7 +493,11 @@ func scanDollarParen(s string, start int) (string, int, bool) {
 		}
 		if char == '\n' {
 			if !inSingle && !inDouble {
-				pending = findHeredocs(s[lineStart:i])
+				if found, ok := findHeredocs(s[lineStart:i]); ok {
+					pending = found
+				} else {
+					return "", 0, false
+				}
 			}
 			lineStart = i + 1
 			continue

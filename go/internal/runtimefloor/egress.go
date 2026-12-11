@@ -17,8 +17,8 @@ import (
 // Every segment of a command is one of three things:
 //
 //   - inert: a command that only reads or prints text and cannot run its
-//     arguments (echo, cat, grep, git commit, ...). Network words inside it
-//     are data and are not scanned.
+//     arguments (echo, cat, grep, local git read/commit forms, ...). Network
+//     words inside it are data and are not scanned.
 //   - executable: anything else. Its text is given to legacyCheckEgress, which
 //     is the pre-#431 heuristic, so the floor decides exactly as before.
 //   - indeterminate: syntax this scanner will not reason about (open quotes,
@@ -27,10 +27,17 @@ import (
 //     to the previous heuristic, not an unconditional deny, and it is only as
 //     strict as that heuristic.
 //
+// Assumptions for local git commands: git hooks, filters, and pagers configured
+// inside .git/config or ~/.gitconfig are outside static command-line analysis.
+// isTextGit restricts CLI forms to local read/commit subcommands and rejects
+// flags that inject external commands or config overrides (-c, --config-env,
+// --exec-path, --ext-diff, --textconv, git grep -O/--open-files-in-pager, and
+// dynamic flag tokens).
+//
 // The scan can therefore only relax the previous decision for segments proven
-// inert. It never adds a new way to be stopped, and it is not a shell: the
-// command names below are an allowlist of programs that cannot execute their
-// arguments, and anything not on it keeps the previous behaviour.
+// inert under these assumptions. It never adds a new way to be stopped except
+// when isolating an executable segment or command substitution reveals a
+// network tool invocation that raw-text matching missed.
 
 const maxEgressDepth = 8
 
@@ -72,9 +79,12 @@ func scanEgress(cmd string, depth int) Decision {
 	}
 
 	scannable := shellscan.StripDocumentText(cmd, keepHeredocBody)
-	if !egressToolPattern.MatchString(scannable) {
-		return Decision{}
-	}
+
+	// Do not return early when scannable no longer matches egressToolPattern:
+	// an inert segment may have written a heredoc body to a file (for example
+	// `cat > /tmp/run <<'EOF'\ncurl ...\nEOF\nbash /tmp/run`) that a later
+	// executable segment reads or runs. Segment relationships must be analysed
+	// before stripped document bodies can be treated as discarded.
 	subs, ok := shellscan.CommandSubstitutions(scannable)
 	if !ok || shellscan.HasFunctionDefinition(scannable) {
 		return legacyCheckEgress(cmd)
@@ -92,7 +102,8 @@ func scanEgress(cmd string, depth int) Decision {
 	// Data can reach a command it is not written next to: through a pipe, a
 	// process substitution, a variable assigned in another segment, or a file
 	// written by an inert segment and read or executed by a later segment. An
-	// executable segment fed that way makes the whole command executable text.
+	// executable segment fed that way falls back to legacyCheckEgress on the
+	// original command (including any heredoc bodies).
 	fed := shellscan.HasProcessSubstitution(scannable)
 	writesOutput := false
 	var executable []string
@@ -111,6 +122,9 @@ func scanEgress(cmd string, depth int) Decision {
 	}
 	if fed || (writesOutput && len(executable) > 0) {
 		return legacyCheckEgress(cmd)
+	}
+	if len(executable) == 0 {
+		return Decision{}
 	}
 	return legacyCheckEgress(strings.Join(executable, "\n"))
 }
@@ -161,6 +175,10 @@ func classifySegmentDetail(text string) (segmentKind, bool) {
 	return segmentInert, redirectsOut
 }
 
+func opensSocket(text string) bool {
+	return strings.Contains(text, "/dev/tcp/") || strings.Contains(text, "/dev/udp/")
+}
+
 func hasOutputRedirect(tokens []shellscan.Token) bool {
 	for i := 0; i < len(tokens); i++ {
 		if tokens[i].Quoted {
@@ -174,14 +192,10 @@ func hasOutputRedirect(tokens []shellscan.Token) bool {
 	return false
 }
 
-func opensSocket(text string) bool {
-	return strings.Contains(text, "/dev/tcp/") || strings.Contains(text, "/dev/udp/")
-}
-
 // isTextCommand reports whether word, called with args, only reads or prints
 // text. A command is accepted only when it cannot execute its arguments, and
-// the options that would let it (printf -v, rg --pre, sort --compress-program,
-// git grep -O, git -c) are refused.
+// options (including clustered short flags or dynamic flag tokens) that could
+// turn it into command execution or variable assignment are refused.
 func isTextCommand(word string, args []shellscan.Token) bool {
 	if strings.ContainsAny(word, `/\`) {
 		return false // a path can name any program, whatever its last element is
@@ -190,21 +204,83 @@ func isTextCommand(word string, args []shellscan.Token) bool {
 	case "echo", "cat", "head", "tail", "wc", "cut", "tr", "uniq", "grep", "egrep", "fgrep":
 		return true
 	case "printf":
-		return !hasArgPrefix(args, "-v")
+		return isSafePrintf(args)
 	case "rg":
-		return !hasArgPrefix(args, "--pre", "--hostname-bin")
+		return isSafeRipgrep(args)
 	case "sort":
-		return !hasArgPrefix(args, "--compress-program")
+		return isSafeSort(args)
 	case "git":
 		return isTextGit(args)
 	}
 	return false
 }
 
+// isSafePrintf rejects -v (including clustered forms like -xv) and any dynamic
+// token in option position before the format operand.
+func isSafePrintf(args []shellscan.Token) bool {
+	for _, arg := range args {
+		if arg.Value == "--" && !arg.Quoted {
+			return true
+		}
+		if arg.Dynamic {
+			return false
+		}
+		if strings.HasPrefix(arg.Value, "-") && len(arg.Value) > 1 {
+			if strings.ContainsRune(arg.Value[1:], 'v') {
+				return false
+			}
+			continue
+		}
+		// First non-option token is the format string; remaining tokens are data.
+		return true
+	}
+	return true
+}
+
+// isSafeRipgrep rejects preprocessor/binary execution flags and dynamic tokens
+// before "--" that could expand into them.
+func isSafeRipgrep(args []shellscan.Token) bool {
+	for _, arg := range args {
+		if arg.Value == "--" && !arg.Quoted {
+			return true
+		}
+		if arg.Dynamic {
+			return false
+		}
+		if hasPrefixAny(arg.Value, "--pre", "--hostname-bin") {
+			return false
+		}
+	}
+	return true
+}
+
+// isSafeSort rejects --compress-program (including GNU unique long-option
+// abbreviations such as --compress) and dynamic tokens before "--".
+func isSafeSort(args []shellscan.Token) bool {
+	for _, arg := range args {
+		if arg.Value == "--" && !arg.Quoted {
+			return true
+		}
+		if arg.Dynamic {
+			return false
+		}
+		if strings.HasPrefix(arg.Value, "--comp") {
+			return false
+		}
+	}
+	return true
+}
+
 func isTextGit(args []shellscan.Token) bool {
 	for i := 0; i < len(args); i++ {
+		if args[i].Dynamic {
+			return false
+		}
 		switch arg := args[i].Value; {
 		case arg == "-C":
+			if i+1 >= len(args) || args[i+1].Dynamic {
+				return false
+			}
 			i++
 		case arg == "--no-pager" || arg == "-P" || arg == "--no-optional-locks":
 		case strings.HasPrefix(arg, "-"):
@@ -213,18 +289,66 @@ func isTextGit(args []shellscan.Token) bool {
 			if !textGitSubcommands[arg] {
 				return false
 			}
-			return arg != "grep" || !hasArgPrefix(args[i+1:], "-O", "--open-files-in-pager")
+			return isSafeGitSubcommandArgs(arg, args[i+1:])
 		}
 	}
 	return false
 }
 
-func hasArgPrefix(args []shellscan.Token, prefixes ...string) bool {
-	for _, arg := range args {
-		for _, prefix := range prefixes {
-			if strings.HasPrefix(arg.Value, prefix) {
-				return true
+func isSafeGitSubcommandArgs(subcmd string, args []shellscan.Token) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg.Value == "--" && !arg.Quoted {
+			return true
+		}
+		switch subcmd {
+		case "commit":
+			// Allow dynamic message payloads such as `git commit -m "$(cat <<'EOF'...)"`
+			// (command substitutions are scanned recursively by scanEgress).
+			if arg.Value == "-m" || arg.Value == "--message" {
+				i++
+				continue
 			}
+			if strings.HasPrefix(arg.Value, "-m") || strings.HasPrefix(arg.Value, "--message=") {
+				continue
+			}
+			if arg.Dynamic {
+				return false
+			}
+		case "grep":
+			if arg.Dynamic {
+				return false
+			}
+			if hasPrefixAny(arg.Value, "--open-files-in-pager", "--ext-grep") {
+				return false
+			}
+			if isShortFlagWith(arg.Value, 'O') {
+				return false
+			}
+		case "diff", "log", "show":
+			if arg.Dynamic {
+				return false
+			}
+			if hasPrefixAny(arg.Value, "--ext-diff", "--textconv") {
+				return false
+			}
+		default:
+			if arg.Dynamic {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isShortFlagWith(val string, flag rune) bool {
+	return len(val) > 1 && val[0] == '-' && val[1] != '-' && strings.ContainsRune(val[1:], flag)
+}
+
+func hasPrefixAny(val string, prefixes ...string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(val, prefix) {
+			return true
 		}
 	}
 	return false

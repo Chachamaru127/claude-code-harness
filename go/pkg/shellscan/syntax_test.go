@@ -192,6 +192,49 @@ func TestStripDocumentText_DashHeredocAndUnterminated(t *testing.T) {
 	}
 }
 
+func TestStripDocumentText_NonIdentifierDelimiters(t *testing.T) {
+	cases := []struct {
+		name    string
+		command string
+	}{
+		{"hyphen", "cat <<END-DOC\nBODY\nEND-DOC\nAFTER_CMD"},
+		{"dot", "cat <<END.DOC\nBODY\nEND.DOC\nAFTER_CMD"},
+		{"numeric", "cat <<123\nBODY\n123\nAFTER_CMD"},
+		{"quoted with spaces", "cat <<'END OF DOCUMENT'\nBODY\nEND OF DOCUMENT\nAFTER_CMD"},
+		{"mixed quoting", "cat <<E'O'F\nBODY\nEOF\nAFTER_CMD"},
+		{"dash with hyphen", "cat <<-END-DOC\n\tBODY\n\t\tEND-DOC\nAFTER_CMD"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := StripNonExecutableText(tc.command)
+			if strings.Contains(got, "BODY") {
+				t.Errorf("%q kept BODY: %q", tc.command, got)
+			}
+			if !strings.Contains(got, "AFTER_CMD") {
+				t.Errorf("%q dropped AFTER_CMD: %q", tc.command, got)
+			}
+		})
+	}
+}
+
+func TestStripDocumentText_ExactVsStripTabsTerminator(t *testing.T) {
+	// "<<" must not accept leading tabs or spaces on the terminator line.
+	if got := StripNonExecutableText("cat <<EOF\n\tEOF\nSTILL_BODY\nEOF\nAFTER"); strings.Contains(got, "STILL_BODY") || !strings.Contains(got, "AFTER") {
+		t.Errorf("<< accepted leading tab as terminator: %q", got)
+	}
+	if got := StripNonExecutableText("cat <<EOF\n  EOF\nSTILL_BODY\nEOF\nAFTER"); strings.Contains(got, "STILL_BODY") || !strings.Contains(got, "AFTER") {
+		t.Errorf("<< accepted leading spaces as terminator: %q", got)
+	}
+	// "<<-" strips leading tabs only, never spaces.
+	if got := StripNonExecutableText("cat <<-EOF\n  EOF\nSTILL_BODY\n\tEOF\nAFTER"); strings.Contains(got, "STILL_BODY") || !strings.Contains(got, "AFTER") {
+		t.Errorf("<<- accepted leading spaces as terminator: %q", got)
+	}
+	// Malformed opener (unclosed quote in delimiter) must not drop trailing lines.
+	if got := StripNonExecutableText("cat <<'EOF\nAFTER_MALFORMED"); !strings.Contains(got, "AFTER_MALFORMED") {
+		t.Errorf("malformed heredoc delimiter dropped subsequent line: %q", got)
+	}
+}
+
 func TestStripDocumentText_UnquotedBodyKeepsItsSubstitutions(t *testing.T) {
 	cases := []struct {
 		name    string
