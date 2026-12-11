@@ -35,49 +35,6 @@ var (
 	macOSUserLibrary = regexp.MustCompile(`^/Users/[^/]+/Library(?:/|$)`)
 )
 
-// StripNonExecutableText removes line comments and document heredoc bodies.
-// A heredoc body is retained when an interpreter command appears on its opener
-// line, including a downstream pipeline such as "cat <<EOF | bash".
-func StripNonExecutableText(command string) string {
-	lines := strings.Split(command, "\n")
-	out := make([]string, 0, len(lines))
-	var terminator string
-	var keepBody bool
-	var outerSingle, outerDouble bool
-	var bodySingle, bodyDouble bool
-
-	for _, line := range lines {
-		if terminator != "" {
-			if strings.TrimSpace(line) == terminator {
-				terminator = ""
-				keepBody = false
-				bodySingle = false
-				bodyDouble = false
-				continue
-			}
-			if keepBody {
-				stripped, nextSingle, nextDouble := stripLineComment(line, bodySingle, bodyDouble)
-				bodySingle = nextSingle
-				bodyDouble = nextDouble
-				out = append(out, stripped)
-			}
-			continue
-		}
-
-		stripped, nextSingle, nextDouble := stripLineComment(line, outerSingle, outerDouble)
-		outerSingle = nextSingle
-		outerDouble = nextDouble
-
-		if heredocTerminator, ok := findHeredocTerminator(stripped); ok {
-			terminator = heredocTerminator
-			keepBody = openerRunsInterpreter(stripped)
-		}
-		out = append(out, stripped)
-	}
-
-	return strings.Join(out, "\n")
-}
-
 func stripLineComment(line string, inSingle, inDouble bool) (string, bool, bool) {
 	escaped := false
 	for i := 0; i < len(line); i++ {
@@ -102,67 +59,6 @@ func stripLineComment(line string, inSingle, inDouble bool) (string, bool, bool)
 		}
 	}
 	return line, inSingle, inDouble
-}
-
-func findHeredocTerminator(line string) (string, bool) {
-	inSingle := false
-	inDouble := false
-	escaped := false
-
-	for i := 0; i+1 < len(line); i++ {
-		char := line[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if char == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if char == '\'' && !inDouble {
-			inSingle = !inSingle
-			continue
-		}
-		if char == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if inSingle || inDouble || char != '<' || line[i+1] != '<' {
-			continue
-		}
-
-		index := i + 2
-		if index < len(line) && line[index] == '<' {
-			continue
-		}
-		if index < len(line) && line[index] == '-' {
-			index++
-		}
-		for index < len(line) && (line[index] == ' ' || line[index] == '\t') {
-			index++
-		}
-
-		var quote byte
-		if index < len(line) && (line[index] == '\'' || line[index] == '"') {
-			quote = line[index]
-			index++
-		}
-		if index >= len(line) || !isIdentifierStart(line[index]) {
-			continue
-		}
-
-		start := index
-		index++
-		for index < len(line) && isIdentifierPart(line[index]) {
-			index++
-		}
-		if quote != 0 && (index >= len(line) || line[index] != quote) {
-			continue
-		}
-		return line[start:index], true
-	}
-
-	return "", false
 }
 
 func isIdentifierStart(char byte) bool {
@@ -745,7 +641,7 @@ func commandName(token string) string {
 
 func isRedirectionToken(token string) bool {
 	switch token {
-	case "<", ">", "<<", ">>", "&>", ">&", "&>>":
+	case "<", ">", "<<", "<<<", ">>", "&>", ">&", "&>>":
 		return true
 	default:
 		return false
@@ -768,144 +664,6 @@ func appendUnique(targets []string, additions ...string) []string {
 		targets = append(targets, target)
 	}
 	return targets
-}
-
-func splitCommandSegments(command string) []string {
-	var segments []string
-	start := 0
-	inSingle := false
-	inDouble := false
-	escaped := false
-
-	flush := func(end int) {
-		if segment := strings.TrimSpace(command[start:end]); segment != "" {
-			segments = append(segments, segment)
-		}
-	}
-
-	for i := 0; i < len(command); i++ {
-		char := command[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if char == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if char == '\'' && !inDouble {
-			inSingle = !inSingle
-			continue
-		}
-		if char == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if inSingle || inDouble {
-			continue
-		}
-
-		width := 0
-		switch char {
-		case '\n', ';', '|', '(', ')', '`':
-			width = 1
-			if i+1 < len(command) && command[i+1] == char {
-				width = 2
-			}
-		case '&':
-			// `&>` / `&>>` are redirections, not background or `&&`.
-			if i+1 < len(command) && command[i+1] == '>' {
-				continue
-			}
-			width = 1
-			if i+1 < len(command) && command[i+1] == '&' {
-				width = 2
-			}
-		}
-		if width == 0 {
-			continue
-		}
-		flush(i)
-		i += width - 1
-		start = i + 1
-	}
-	flush(len(command))
-	return segments
-}
-
-func tokenize(segment string) []string {
-	var tokens []string
-	var current strings.Builder
-	inSingle := false
-	inDouble := false
-	escaped := false
-
-	flush := func() {
-		if current.Len() == 0 {
-			return
-		}
-		tokens = append(tokens, current.String())
-		current.Reset()
-	}
-
-	for i := 0; i < len(segment); i++ {
-		char := segment[i]
-		if escaped {
-			escaped = false
-			if char != '\n' {
-				current.WriteByte(char)
-			}
-			continue
-		}
-		if char == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if char == '\'' && !inDouble {
-			inSingle = !inSingle
-			continue
-		}
-		if char == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if !inSingle && !inDouble {
-			if char == ' ' || char == '\t' || char == '\r' || char == '\n' {
-				flush()
-				continue
-			}
-			if char == '&' && i+1 < len(segment) && segment[i+1] == '>' {
-				flush()
-				token := "&>"
-				i++
-				if i+1 < len(segment) && segment[i+1] == '>' {
-					token = "&>>"
-					i++
-				}
-				tokens = append(tokens, token)
-				continue
-			}
-			if char == '<' || char == '>' {
-				flush()
-				token := string(char)
-				if i+1 < len(segment) && segment[i+1] == char {
-					token += string(char)
-					i++
-				} else if char == '>' && i+1 < len(segment) && segment[i+1] == '&' {
-					token = ">&"
-					i++
-				}
-				tokens = append(tokens, token)
-				continue
-			}
-		}
-		current.WriteByte(char)
-	}
-	if escaped {
-		current.WriteByte('\\')
-	}
-	flush()
-	return tokens
 }
 
 // VerbInvocation is one invocation of a named command after shell tokenization.

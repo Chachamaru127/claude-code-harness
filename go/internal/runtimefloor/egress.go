@@ -2,385 +2,227 @@ package runtimefloor
 
 import (
 	"path"
-	"path/filepath"
 	"strings"
 
 	"github.com/Chachamaru127/claude-code-harness/go/pkg/shellscan"
 )
 
-const maxEgressScanDepth = 8
+// Egress classification (issue #431).
+//
+// The floor used to match network-tool names and URLs against the raw command
+// text, so a commit message or an echo that merely mentioned curl and a URL was
+// refused. Parsing the command is the shellscan package's job; this file only
+// decides what the parsed pieces mean for the egress floor.
+//
+// Every segment of a command is one of three things:
+//
+//   - inert: a command that only reads or prints text and cannot run its
+//     arguments (echo, cat, grep, git commit, ...). Network words inside it
+//     are data and are not scanned.
+//   - executable: anything else. Its text is given to legacyCheckEgress, which
+//     is the pre-#431 heuristic, so the floor decides exactly as before.
+//   - indeterminate: syntax this scanner will not reason about (open quotes,
+//     eval, xargs, function definitions, a computed command name, ...). The
+//     whole original command is given to legacyCheckEgress. This is a fallback
+//     to the previous heuristic, not an unconditional deny, and it is only as
+//     strict as that heuristic.
+//
+// The scan can therefore only relax the previous decision for segments proven
+// inert. It never adds a new way to be stopped, and it is not a shell: the
+// command names below are an allowlist of programs that cannot execute their
+// arguments, and anything not on it keeps the previous behaviour.
 
-var (
-	egressToolNames = map[string]bool{
-		"curl":  true,
-		"wget":  true,
-		"nc":    true,
-		"scp":   true,
-		"rsync": true,
-	}
+const maxEgressDepth = 8
 
-	egressInterpreterNames = map[string]bool{
-		"bash":    true,
-		"sh":      true,
-		"zsh":     true,
-		"dash":    true,
-		"ksh":     true,
-		"source":  true,
-		".":       true,
-		"eval":    true,
-		"python":  true,
-		"python3": true,
-		"perl":    true,
-		"ruby":    true,
-		"node":    true,
-	}
+type segmentKind int
 
-	egressFailClosedCommands = map[string]bool{
-		"eval":     true,
-		"alias":    true,
-		"xargs":    true,
-		"parallel": true,
-		"function": true,
-	}
+const (
+	segmentInert segmentKind = iota
+	segmentExecutable
+	segmentIndeterminate
 )
 
-type egressSegment struct {
-	text    string
-	pipedIn bool
+// indeterminateCommands run, define or build commands from their arguments in
+// ways that cannot be followed statically.
+var indeterminateCommands = map[string]bool{
+	"alias": true, "coproc": true, "eval": true, "function": true,
+	"parallel": true, "xargs": true,
 }
 
-type egressToken struct {
-	value  string
-	quoted bool
-	hasSub bool
+// textGitSubcommands only read or record repository state. Global options
+// such as -c can attach a command to any of them, so those are not accepted.
+var textGitSubcommands = map[string]bool{
+	"add": true, "branch": true, "commit": true, "diff": true, "grep": true,
+	"log": true, "show": true, "status": true, "tag": true,
 }
 
-func checkEgressDepth(cmd string, depth int) Decision {
+// scriptExtensions mark a redirect target that is meant to be run later. Text
+// written there is staged code, not a document.
+var scriptExtensions = []string{
+	".sh", ".bash", ".zsh", ".ksh", ".dash", ".py", ".pl", ".rb", ".js",
+	".mjs", ".cjs", ".ts", ".ps1", ".bat", ".cmd",
+}
+
+func scanEgress(cmd string, depth int) Decision {
 	if !egressToolPattern.MatchString(cmd) {
 		return Decision{}
 	}
-	if depth > maxEgressScanDepth {
-		return checkEgressRaw(cmd)
+	if depth > maxEgressDepth {
+		return legacyCheckEgress(cmd)
 	}
 
-	// Unquoted heredoc delimiters (e.g. <<EOF, not <<'EOF') still perform
-	// command substitution in bash. Inspect any $(...) or `...` inside those
-	// bodies before StripNonExecutableText removes them.
-	heredocSubs, ok := extractUnquotedHeredocSubstitutions(cmd)
-	if !ok {
-		return checkEgressRaw(cmd)
-	}
-	for _, sub := range heredocSubs {
-		if decision := checkEgressDepth(sub, depth+1); decision.Stopped {
-			return decision
-		}
-	}
-
-	scannable := shellscan.StripNonExecutableText(cmd)
+	scannable := shellscan.StripDocumentText(cmd, keepHeredocBody)
 	if !egressToolPattern.MatchString(scannable) {
 		return Decision{}
 	}
-
-	// Recursively inspect $(...) and `...` command substitutions outside single
-	// quotes so commands like `git commit -m "$(curl https://evil.com)"` stay
-	// blocked while `git commit -m "$(cat <<'EOF'\nNC-1 https://...\nEOF\n)"`
-	// is recognized as a non-executable document heredoc.
-	subs, ok := extractCommandSubstitutions(scannable)
-	if !ok {
-		return checkEgressRaw(scannable)
+	subs, ok := shellscan.CommandSubstitutions(scannable)
+	if !ok || shellscan.HasFunctionDefinition(scannable) {
+		return legacyCheckEgress(cmd)
 	}
 	for _, sub := range subs {
-		if decision := checkEgressDepth(sub, depth+1); decision.Stopped {
+		if decision := scanEgress(sub, depth+1); decision.Stopped {
 			return decision
 		}
 	}
 
-	if hasShellFunctionDefinition(scannable) {
-		return checkEgressRaw(scannable)
-	}
-
-	segments, ok := splitEgressSegments(scannable)
+	segments, ok := shellscan.Segments(scannable)
 	if !ok {
-		return checkEgressRaw(scannable)
+		return legacyCheckEgress(cmd)
 	}
-
-	parsed := make([][]egressToken, len(segments))
-	for i, seg := range segments {
-		tokens, tokOK := tokenizeEgressSegment(seg.text)
-		if !tokOK {
-			return checkEgressRaw(scannable)
+	// Data can reach a command it is not written next to: through a pipe, a
+	// process substitution, a variable assigned in another segment, or a file
+	// written by an inert segment and read or executed by a later segment. An
+	// executable segment fed that way makes the whole command executable text.
+	fed := shellscan.HasProcessSubstitution(scannable)
+	writesOutput := false
+	var executable []string
+	for _, segment := range segments {
+		kind, redirectsOut := classifySegmentDetail(segment.Text)
+		if redirectsOut {
+			writesOutput = true
 		}
-		parsed[i] = tokens
-		if segmentRequiresGlobalFailClosed(seg, tokens) {
-			return checkEgressRaw(scannable)
-		}
-	}
-
-	for i, seg := range segments {
-		tokens := parsed[i]
-		tool, isInterpreter := segmentEgressRole(tokens)
-		if isInterpreter {
-			if decision := checkEgressRaw(seg.text); decision.Stopped {
-				return decision
-			}
-			continue
-		}
-		if tool != "" {
-			if decision := checkEgressSegment(seg.text, tokens, tool); decision.Stopped {
-				return decision
-			}
+		switch kind {
+		case segmentIndeterminate:
+			return legacyCheckEgress(cmd)
+		case segmentExecutable:
+			executable = append(executable, segment.Text)
+			fed = fed || segment.PipedIn
 		}
 	}
-
-	return Decision{}
+	if fed || (writesOutput && len(executable) > 0) {
+		return legacyCheckEgress(cmd)
+	}
+	return legacyCheckEgress(strings.Join(executable, "\n"))
 }
 
-func checkEgressSegment(segment string, tokens []egressToken, tool string) Decision {
-	for _, match := range urlPattern.FindAllStringSubmatch(segment, -1) {
-		host := strings.ToLower(strings.TrimSpace(match[1]))
-		if host == "" {
-			continue
-		}
-		host = strings.TrimSuffix(host, ":")
-		if !isAllowlistedHost(host) {
-			return stop(CategoryEgress, match[0],
-				"external network egress requires human approval")
-		}
-	}
-
-	if tool == "scp" || tool == "rsync" {
-		for _, match := range remoteHostPattern.FindAllStringSubmatch(segment, -1) {
-			host := strings.ToLower(match[1])
-			if !isAllowlistedHost(host) {
-				return stop(CategoryEgress, match[0],
-					"remote copy/sync requires human approval")
-			}
-		}
-	}
-
-	if tool == "nc" {
-		if decision := checkNCInvocation(tokens); decision.Stopped {
-			return decision
-		}
-	}
-
-	if tool == "curl" || tool == "wget" {
-		fields := make([]string, len(tokens))
-		for i, tok := range tokens {
-			fields[i] = tok.value
-		}
-		if decision := checkCurlWgetSchemelessFields(fields); decision.Stopped {
-			return decision
-		}
-	}
-
-	return Decision{}
-}
-
-func checkNCInvocation(tokens []egressToken) Decision {
-	for i, tok := range tokens {
-		if egressCommandName(tok.value) != "nc" {
-			continue
-		}
-		for j := i + 1; j < len(tokens); j++ {
-			arg := tokens[j].value
-			if arg == "" || isEgressRedirectionToken(arg) {
-				break
-			}
-			if strings.HasPrefix(arg, "-") {
-				continue
-			}
-			host := strings.ToLower(arg)
-			if !isAllowlistedHost(host) {
-				return stop(CategoryEgress, "nc "+host,
-					"network connection to non-allowlisted host requires human approval")
-			}
-			break
-		}
-	}
-	return Decision{}
-}
-
-func segmentRequiresGlobalFailClosed(seg egressSegment, tokens []egressToken) bool {
-	cmdIdx := segmentCommandIndex(tokens)
-	if cmdIdx < 0 {
-		return false
-	}
-	cmdTok := tokens[cmdIdx]
-	if cmdTok.hasSub || strings.ContainsAny(cmdTok.value, "$`*?[]") {
+// keepHeredocBody reports whether the body of a heredoc may execute. It may
+// unless every command on the opener line is inert.
+func keepHeredocBody(opener string) bool {
+	segments, ok := shellscan.Segments(opener)
+	if !ok {
 		return true
 	}
-	cmdBase := egressCommandName(cmdTok.value)
-	if egressFailClosedCommands[cmdBase] {
-		return true
-	}
-	if seg.pipedIn && egressInterpreterNames[cmdBase] {
-		return true
-	}
-	if cmdBase == "printf" {
-		for _, tok := range tokens[cmdIdx+1:] {
-			if tok.value == "-v" || strings.HasPrefix(tok.value, "-v") {
-				return true
-			}
-		}
-	}
-	for _, tok := range tokens[cmdIdx+1:] {
-		if !tok.quoted && !tok.hasSub {
-			name := egressCommandName(tok.value)
-			if name == "xargs" || name == "parallel" {
-				return true
-			}
+	for _, segment := range segments {
+		if classifySegment(segment.Text) != segmentInert {
+			return true
 		}
 	}
 	return false
 }
 
-func segmentEgressRole(tokens []egressToken) (tool string, isInterpreter bool) {
-	cmdIdx := segmentCommandIndex(tokens)
-	if cmdIdx < 0 {
-		return "", false
-	}
-	cmdBase := egressCommandName(tokens[cmdIdx].value)
-	if egressToolNames[cmdBase] {
-		return cmdBase, false
-	}
-	if egressInterpreterNames[cmdBase] {
-		return "", true
-	}
-	for _, tok := range tokens[cmdIdx+1:] {
-		if tok.quoted || tok.hasSub {
-			continue
-		}
-		name := egressCommandName(tok.value)
-		if egressToolNames[name] {
-			return name, false
-		}
-	}
-	return "", false
+func classifySegment(text string) segmentKind {
+	kind, _ := classifySegmentDetail(text)
+	return kind
 }
 
-func segmentCommandIndex(tokens []egressToken) int {
+func classifySegmentDetail(text string) (segmentKind, bool) {
+	tokens, ok := shellscan.Tokens(text)
+	if !ok {
+		return segmentIndeterminate, false
+	}
+	redirectsOut := hasOutputRedirect(tokens)
+	index, assignments := shellscan.CommandWord(tokens)
+	if index < 0 {
+		// Assignments and redirections only. Not a command, but a value
+		// assigned here can name the destination of a later segment.
+		return segmentExecutable, redirectsOut
+	}
+	word := tokens[index]
+	if word.Dynamic || indeterminateCommands[baseName(word.Value)] {
+		return segmentIndeterminate, redirectsOut
+	}
+	// An assignment before the command can change which program it resolves to
+	// (PATH=...), so the command name no longer says what runs. Redirecting to
+	// a script stages code, and bash opens a socket for /dev/tcp and /dev/udp
+	// paths, so neither is a plain document write.
+	if assignments || !isTextCommand(word.Value, tokens[index+1:]) || writesScript(tokens) || opensSocket(text) {
+		return segmentExecutable, redirectsOut
+	}
+	return segmentInert, redirectsOut
+}
+
+func hasOutputRedirect(tokens []shellscan.Token) bool {
 	for i := 0; i < len(tokens); i++ {
-		val := tokens[i].value
-		if val == "" {
+		if tokens[i].Quoted {
 			continue
 		}
-		if !tokens[i].quoted && isEgressAssignment(val) {
-			continue
-		}
-		if !tokens[i].quoted && isEgressRedirectionToken(val) {
-			i++ // skip redirection target
-			continue
-		}
-		return i
-	}
-	return -1
-}
-
-func egressCommandName(token string) string {
-	token = strings.TrimSpace(strings.Trim(token, `"'`))
-	if token == "" {
-		return ""
-	}
-	if token == "." {
-		return "."
-	}
-	// Normalize both POSIX and Windows separators so /usr/bin/curl works on all OSes.
-	base := path.Base(strings.ReplaceAll(token, `\`, "/"))
-	if base == "." || base == "/" {
-		return strings.ToLower(filepath.Base(token))
-	}
-	return strings.ToLower(base)
-}
-
-func isEgressAssignment(token string) bool {
-	eq := strings.IndexByte(token, '=')
-	if eq <= 0 {
-		return false
-	}
-	for i := 0; i < eq; i++ {
-		c := token[i]
-		if i == 0 {
-			if !(c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z') {
-				return false
-			}
-		} else {
-			if !(c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
-				return false
-			}
+		switch tokens[i].Value {
+		case ">", ">>", "&>", "&>>", ">&":
+			return true
 		}
 	}
-	return true
+	return false
 }
 
-func isEgressRedirectionToken(token string) bool {
-	switch token {
-	case "<", ">", "<<", ">>", "<<<", "&>", ">&", "&>>":
+func opensSocket(text string) bool {
+	return strings.Contains(text, "/dev/tcp/") || strings.Contains(text, "/dev/udp/")
+}
+
+// isTextCommand reports whether word, called with args, only reads or prints
+// text. A command is accepted only when it cannot execute its arguments, and
+// the options that would let it (printf -v, rg --pre, sort --compress-program,
+// git grep -O, git -c) are refused.
+func isTextCommand(word string, args []shellscan.Token) bool {
+	if strings.ContainsAny(word, `/\`) {
+		return false // a path can name any program, whatever its last element is
+	}
+	switch strings.ToLower(strings.TrimSuffix(word, ".exe")) {
+	case "echo", "cat", "head", "tail", "wc", "cut", "tr", "uniq", "grep", "egrep", "fgrep":
 		return true
-	default:
-		return false
+	case "printf":
+		return !hasArgPrefix(args, "-v")
+	case "rg":
+		return !hasArgPrefix(args, "--pre", "--hostname-bin")
+	case "sort":
+		return !hasArgPrefix(args, "--compress-program")
+	case "git":
+		return isTextGit(args)
 	}
+	return false
 }
 
-// hasShellFunctionDefinition reports whether cmd contains unquoted `name()`
-// function definition syntax outside $(...) substitutions.
-func hasShellFunctionDefinition(cmd string) bool {
-	inSingle := false
-	inDouble := false
-	escaped := false
+func isTextGit(args []shellscan.Token) bool {
+	for i := 0; i < len(args); i++ {
+		switch arg := args[i].Value; {
+		case arg == "-C":
+			i++
+		case arg == "--no-pager" || arg == "-P" || arg == "--no-optional-locks":
+		case strings.HasPrefix(arg, "-"):
+			return false
+		default:
+			if !textGitSubcommands[arg] {
+				return false
+			}
+			return arg != "grep" || !hasArgPrefix(args[i+1:], "-O", "--open-files-in-pager")
+		}
+	}
+	return false
+}
 
-	for i := 0; i < len(cmd); i++ {
-		ch := cmd[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if ch == '\'' && !inDouble {
-			inSingle = !inSingle
-			continue
-		}
-		if ch == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if inSingle {
-			continue
-		}
-		if ch == '$' && i+1 < len(cmd) && cmd[i+1] == '(' {
-			if _, end, ok := scanDollarParen(cmd, i+2); ok {
-				i = end
-				continue
-			}
-			return true
-		}
-		if ch == '`' {
-			if _, end, ok := scanBacktick(cmd, i+1); ok {
-				i = end
-				continue
-			}
-			return true
-		}
-		if inDouble {
-			continue
-		}
-		if ch == '(' {
-			// Skip array assignments like `arr=()`.
-			prev := i - 1
-			for prev >= 0 && (cmd[prev] == ' ' || cmd[prev] == '\t') {
-				prev--
-			}
-			if prev >= 0 && cmd[prev] == '=' {
-				continue
-			}
-			j := i + 1
-			for j < len(cmd) && (cmd[j] == ' ' || cmd[j] == '\t') {
-				j++
-			}
-			if j < len(cmd) && cmd[j] == ')' {
+func hasArgPrefix(args []shellscan.Token, prefixes ...string) bool {
+	for _, arg := range args {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(arg.Value, prefix) {
 				return true
 			}
 		}
@@ -388,513 +230,25 @@ func hasShellFunctionDefinition(cmd string) bool {
 	return false
 }
 
-// extractCommandSubstitutions returns all top-level $(...) and `...` bodies
-// found outside single quotes. Returns ok=false on unclosed quotes or
-// unclosed substitutions so callers fail closed.
-func extractCommandSubstitutions(cmd string) ([]string, bool) {
-	var subs []string
-	inSingle := false
-	inDouble := false
-	escaped := false
-
-	for i := 0; i < len(cmd); i++ {
-		ch := cmd[i]
-		if escaped {
-			escaped = false
+// writesScript reports an output redirect whose target looks like a script.
+func writesScript(tokens []shellscan.Token) bool {
+	for i := 0; i+1 < len(tokens); i++ {
+		if tokens[i].Quoted {
 			continue
 		}
-		if ch == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if ch == '\'' && !inDouble {
-			inSingle = !inSingle
-			continue
-		}
-		if ch == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if inSingle {
-			continue
-		}
-		if ch == '$' && i+1 < len(cmd) && cmd[i+1] == '(' {
-			// Arithmetic expansion $((...)) is not a command substitution.
-			if i+2 < len(cmd) && cmd[i+2] == '(' {
-				continue
-			}
-			inner, end, ok := scanDollarParen(cmd, i+2)
-			if !ok {
-				return nil, false
-			}
-			subs = append(subs, inner)
-			i = end
-			continue
-		}
-		if ch == '`' {
-			inner, end, ok := scanBacktick(cmd, i+1)
-			if !ok {
-				return nil, false
-			}
-			subs = append(subs, inner)
-			i = end
-			continue
-		}
-	}
-	if inSingle || inDouble {
-		return nil, false
-	}
-	return subs, true
-}
-
-// scanDollarParen scans from just after "$(" to its matching ")".
-// It tracks nested parentheses, quotes, escapes, and heredoc bodies inside the
-// substitution so apostrophes or parentheses inside `$(cat <<'EOF'\n...\nEOF\n)`
-// do not prematurely terminate or corrupt the scan.
-func scanDollarParen(s string, start int) (string, int, bool) {
-	depth := 1
-	inSingle := false
-	inDouble := false
-	escaped := false
-	heredocTerm := ""
-	lineStart := start
-
-	for i := start; i < len(s); i++ {
-		if heredocTerm != "" {
-			lineEnd := strings.IndexByte(s[i:], '\n')
-			var line string
-			if lineEnd < 0 {
-				line = s[i:]
-				if strings.TrimSpace(line) == heredocTerm {
-					heredocTerm = ""
-				}
-				return "", 0, false
-			}
-			line = s[i : i+lineEnd]
-			if strings.TrimSpace(line) == heredocTerm {
-				heredocTerm = ""
-			}
-			i += lineEnd
-			lineStart = i + 1
-			continue
-		}
-
-		ch := s[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if ch == '\'' && !inDouble {
-			inSingle = !inSingle
-			continue
-		}
-		if ch == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if ch == '\n' {
-			if !inSingle && !inDouble {
-				if term, _, ok := findHeredocInfo(s[lineStart:i]); ok {
-					heredocTerm = term
+		switch tokens[i].Value {
+		case ">", ">>", "&>", "&>>", ">&":
+			target := strings.ToLower(tokens[i+1].Value)
+			for _, ext := range scriptExtensions {
+				if strings.HasSuffix(target, ext) {
+					return true
 				}
 			}
-			lineStart = i + 1
-			continue
-		}
-		if inSingle || inDouble {
-			continue
-		}
-		if ch == '(' {
-			depth++
-		} else if ch == ')' {
-			depth--
-			if depth == 0 {
-				return s[start:i], i, true
-			}
 		}
 	}
-	return "", 0, false
+	return false
 }
 
-func scanBacktick(s string, start int) (string, int, bool) {
-	escaped := false
-	for i := start; i < len(s); i++ {
-		ch := s[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' {
-			escaped = true
-			continue
-		}
-		if ch == '`' {
-			return s[start:i], i, true
-		}
-	}
-	return "", 0, false
-}
-
-// extractUnquotedHeredocSubstitutions finds $(...) and `...` expansions inside
-// unquoted-delimiter heredoc bodies (e.g. `<<EOF`, not `<<'EOF'`).
-func extractUnquotedHeredocSubstitutions(cmd string) ([]string, bool) {
-	lines := strings.Split(cmd, "\n")
-	var subs []string
-	var terminator string
-	var quotedTerm bool
-	var bodyLines []string
-
-	for _, line := range lines {
-		if terminator != "" {
-			if strings.TrimSpace(line) == terminator {
-				if !quotedTerm && len(bodyLines) > 0 {
-					body := strings.Join(bodyLines, "\n")
-					bodySubs, ok := extractSubstitutionsInHeredocBody(body)
-					if !ok {
-						return nil, false
-					}
-					subs = append(subs, bodySubs...)
-				}
-				terminator = ""
-				quotedTerm = false
-				bodyLines = nil
-				continue
-			}
-			if !quotedTerm {
-				bodyLines = append(bodyLines, line)
-			}
-			continue
-		}
-		if term, quoted, ok := findHeredocInfo(line); ok {
-			terminator = term
-			quotedTerm = quoted
-			bodyLines = nil
-		}
-	}
-	return subs, true
-}
-
-func extractSubstitutionsInHeredocBody(body string) ([]string, bool) {
-	var subs []string
-	escaped := false
-	for i := 0; i < len(body); i++ {
-		ch := body[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' {
-			escaped = true
-			continue
-		}
-		if ch == '$' && i+1 < len(body) && body[i+1] == '(' {
-			if i+2 < len(body) && body[i+2] == '(' {
-				continue
-			}
-			inner, end, ok := scanDollarParen(body, i+2)
-			if !ok {
-				return nil, false
-			}
-			subs = append(subs, inner)
-			i = end
-			continue
-		}
-		if ch == '`' {
-			inner, end, ok := scanBacktick(body, i+1)
-			if !ok {
-				return nil, false
-			}
-			subs = append(subs, inner)
-			i = end
-			continue
-		}
-	}
-	return subs, true
-}
-
-// findHeredocInfo detects an unquoted heredoc opener on a single line and
-// returns its terminator word and whether the delimiter was quoted/escaped.
-func findHeredocInfo(line string) (terminator string, quoted bool, ok bool) {
-	inSingle := false
-	inDouble := false
-	escaped := false
-
-	for i := 0; i+1 < len(line); i++ {
-		ch := line[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if ch == '\'' && !inDouble {
-			inSingle = !inSingle
-			continue
-		}
-		if ch == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if inSingle || inDouble || ch != '<' || line[i+1] != '<' {
-			continue
-		}
-		idx := i + 2
-		if idx < len(line) && line[idx] == '<' {
-			continue
-		}
-		if idx < len(line) && line[idx] == '-' {
-			idx++
-		}
-		for idx < len(line) && (line[idx] == ' ' || line[idx] == '\t') {
-			idx++
-		}
-		var quote byte
-		if idx < len(line) && (line[idx] == '\'' || line[idx] == '"') {
-			quote = line[idx]
-			quoted = true
-			idx++
-		} else if idx < len(line) && line[idx] == '\\' {
-			quoted = true
-			idx++
-		}
-		if idx >= len(line) || !isEgressIdentStart(line[idx]) {
-			continue
-		}
-		start := idx
-		idx++
-		for idx < len(line) && isEgressIdentPart(line[idx]) {
-			idx++
-		}
-		if quote != 0 && (idx >= len(line) || line[idx] != quote) {
-			continue
-		}
-		return line[start:idx], quoted, true
-	}
-	return "", false, false
-}
-
-func isEgressIdentStart(ch byte) bool {
-	return ch == '_' || ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z'
-}
-
-func isEgressIdentPart(ch byte) bool {
-	return isEgressIdentStart(ch) || ch >= '0' && ch <= '9'
-}
-
-func splitEgressSegments(cmd string) ([]egressSegment, bool) {
-	var segments []egressSegment
-	start := 0
-	pipedIn := false
-	inSingle := false
-	inDouble := false
-	escaped := false
-
-	flush := func(end int, nextPipedIn bool) {
-		if seg := strings.TrimSpace(cmd[start:end]); seg != "" {
-			segments = append(segments, egressSegment{text: seg, pipedIn: pipedIn})
-		}
-		pipedIn = nextPipedIn
-	}
-
-	for i := 0; i < len(cmd); i++ {
-		ch := cmd[i]
-		if escaped {
-			escaped = false
-			continue
-		}
-		if ch == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if ch == '\'' && !inDouble {
-			inSingle = !inSingle
-			continue
-		}
-		if ch == '"' && !inSingle {
-			inDouble = !inDouble
-			continue
-		}
-		if inSingle {
-			continue
-		}
-		if ch == '$' && i+1 < len(cmd) && cmd[i+1] == '(' {
-			_, end, ok := scanDollarParen(cmd, i+2)
-			if !ok {
-				return nil, false
-			}
-			i = end
-			continue
-		}
-		if ch == '`' {
-			_, end, ok := scanBacktick(cmd, i+1)
-			if !ok {
-				return nil, false
-			}
-			i = end
-			continue
-		}
-		if inDouble {
-			continue
-		}
-
-		width := 0
-		nextPipe := false
-		switch ch {
-		case '\n', ';', '(', ')':
-			width = 1
-		case '|':
-			if i+1 < len(cmd) && cmd[i+1] == '|' {
-				width = 2
-			} else {
-				width = 1
-				nextPipe = true
-			}
-		case '&':
-			if i+1 < len(cmd) && cmd[i+1] == '>' {
-				continue
-			}
-			if i+1 < len(cmd) && cmd[i+1] == '&' {
-				width = 2
-			} else {
-				width = 1
-			}
-		}
-		if width == 0 {
-			continue
-		}
-		flush(i, nextPipe)
-		i += width - 1
-		start = i + 1
-	}
-	if inSingle || inDouble {
-		return nil, false
-	}
-	flush(len(cmd), false)
-	return segments, true
-}
-
-func tokenizeEgressSegment(segment string) ([]egressToken, bool) {
-	var tokens []egressToken
-	var cur strings.Builder
-	hasToken := false
-	quoted := false
-	hasSub := false
-	inSingle := false
-	inDouble := false
-	escaped := false
-
-	flush := func() {
-		if !hasToken {
-			return
-		}
-		tokens = append(tokens, egressToken{
-			value:  cur.String(),
-			quoted: quoted,
-			hasSub: hasSub,
-		})
-		cur.Reset()
-		hasToken = false
-		quoted = false
-		hasSub = false
-	}
-
-	for i := 0; i < len(segment); i++ {
-		ch := segment[i]
-		if escaped {
-			escaped = false
-			if ch != '\n' {
-				cur.WriteByte(ch)
-				hasToken = true
-			}
-			continue
-		}
-		if ch == '\\' && !inSingle {
-			escaped = true
-			continue
-		}
-		if ch == '\'' && !inDouble {
-			inSingle = !inSingle
-			quoted = true
-			hasToken = true
-			continue
-		}
-		if ch == '"' && !inSingle {
-			inDouble = !inDouble
-			quoted = true
-			hasToken = true
-			continue
-		}
-		if !inSingle && ch == '$' && i+1 < len(segment) && segment[i+1] == '(' {
-			_, end, ok := scanDollarParen(segment, i+2)
-			if !ok {
-				return nil, false
-			}
-			cur.WriteString(segment[i : end+1])
-			hasToken = true
-			hasSub = true
-			i = end
-			continue
-		}
-		if !inSingle && ch == '`' {
-			_, end, ok := scanBacktick(segment, i+1)
-			if !ok {
-				return nil, false
-			}
-			cur.WriteString(segment[i : end+1])
-			hasToken = true
-			hasSub = true
-			i = end
-			continue
-		}
-		if !inSingle && !inDouble {
-			if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
-				flush()
-				continue
-			}
-			if ch == '&' && i+1 < len(segment) && segment[i+1] == '>' {
-				flush()
-				tok := "&>"
-				i++
-				if i+1 < len(segment) && segment[i+1] == '>' {
-					tok = "&>>"
-					i++
-				}
-				tokens = append(tokens, egressToken{value: tok})
-				continue
-			}
-			if ch == '<' || ch == '>' {
-				flush()
-				tok := string(ch)
-				if ch == '<' && i+2 < len(segment) && segment[i+1] == '<' && segment[i+2] == '<' {
-					tok = "<<<"
-					i += 2
-				} else if i+1 < len(segment) && segment[i+1] == ch {
-					tok += string(ch)
-					i++
-				} else if ch == '>' && i+1 < len(segment) && segment[i+1] == '&' {
-					tok = ">&"
-					i++
-				}
-				tokens = append(tokens, egressToken{value: tok})
-				continue
-			}
-		}
-		cur.WriteByte(ch)
-		hasToken = true
-	}
-	if inSingle || inDouble {
-		return nil, false
-	}
-	if escaped {
-		cur.WriteByte('\\')
-		hasToken = true
-	}
-	flush()
-	return tokens, true
+func baseName(word string) string {
+	return strings.ToLower(path.Base(strings.ReplaceAll(word, `\`, "/")))
 }
