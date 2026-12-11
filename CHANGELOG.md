@@ -16,6 +16,7 @@ Engineering-only phase/task bookkeeping stays in that archive. Existing comparis
 ### Fixed
 
 - `/harness-progress` now renders its HTML in English when `i18n.language` is `en` (the default). `render-html.sh` picks a `<name>.<locale>.html.template` when one exists and otherwise falls back to the existing template; only the progress template has an English version so far.
+- The external-network guard (`RUNTIME_FLOOR:egress`) no longer blocks text-only commands (such as `echo`, `printf`, `cat`, `grep`, `rg`, and local `git` read/commit commands) when network-related words or URLs appear only as data in arguments, document heredocs, or comments. Executable commands, command substitutions, pipelines and file redirects feeding executable segments, wrappers, and indeterminate syntax fall back to the existing egress check (#431).
 
 ## [5.16.0] - 2026-10-15
 

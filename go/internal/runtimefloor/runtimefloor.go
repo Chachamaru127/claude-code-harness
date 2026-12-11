@@ -141,11 +141,27 @@ func checkMoneyBilling(cmd string, _ Context) Decision {
 	return Decision{}
 }
 
+// checkEgress stops commands that open a network connection to a destination
+// other than loopback. The syntax-aware classification lives in egress.go; it
+// separates text a command merely carries from commands that can run.
 func checkEgress(cmd string, _ Context) Decision {
 	if !egressToolPattern.MatchString(cmd) {
 		return Decision{}
 	}
 	if egressFloorExempted() {
+		return Decision{}
+	}
+	return scanEgress(cmd, 0)
+}
+
+// legacyCheckEgress is the egress heuristic as it was before issue #431. It
+// matches network-tool names, URLs and remote-host shapes anywhere in the text
+// it is given, with no notion of what that text does. It is neither a proof
+// that the text is dangerous nor that it is safe. scanEgress applies it to the
+// parts of a command that can execute, and to a command whose syntax it cannot
+// delimit, where it gives exactly the decision the floor gave before.
+func legacyCheckEgress(cmd string) Decision {
+	if !egressToolPattern.MatchString(cmd) {
 		return Decision{}
 	}
 
