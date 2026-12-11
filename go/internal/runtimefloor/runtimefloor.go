@@ -148,6 +148,13 @@ func checkEgress(cmd string, _ Context) Decision {
 	if egressFloorExempted() {
 		return Decision{}
 	}
+	return checkEgressDepth(cmd, 0)
+}
+
+func checkEgressRaw(cmd string) Decision {
+	if !egressToolPattern.MatchString(cmd) {
+		return Decision{}
+	}
 
 	lower := strings.ToLower(cmd)
 
@@ -176,7 +183,7 @@ func checkEgress(cmd string, _ Context) Decision {
 	if strings.Contains(lower, "nc ") {
 		fields := strings.Fields(cmd)
 		for i, field := range fields {
-			if strings.EqualFold(field, "nc") && i+1 < len(fields) {
+			if egressCommandName(field) == "nc" && i+1 < len(fields) {
 				host := strings.ToLower(fields[i+1])
 				if !isAllowlistedHost(host) {
 					return stop(CategoryEgress, "nc "+host,
@@ -198,7 +205,10 @@ func egressFloorExempted() bool {
 }
 
 func checkCurlWgetSchemelessHosts(cmd string) Decision {
-	fields := strings.Fields(cmd)
+	return checkCurlWgetSchemelessFields(strings.Fields(cmd))
+}
+
+func checkCurlWgetSchemelessFields(fields []string) Decision {
 	// A --resolve or --connect-to argument pins a name to an address, which
 	// makes that name a real destination however its final label looks. It is
 	// checked first because the pinned name is not shaped like a URL token and
@@ -208,7 +218,8 @@ func checkCurlWgetSchemelessHosts(cmd string) Decision {
 			"external network egress requires human approval")
 	}
 	for i, field := range fields {
-		if !strings.EqualFold(field, "curl") && !strings.EqualFold(field, "wget") {
+		name := egressCommandName(field)
+		if name != "curl" && name != "wget" {
 			continue
 		}
 		for j := i + 1; j < len(fields); j++ {

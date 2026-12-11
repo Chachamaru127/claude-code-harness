@@ -448,6 +448,8 @@ func TestStripNonExecutableText_KeepsInterpreterHeredocBodies(t *testing.T) {
 		"zsh",
 		"dash",
 		"ksh",
+		"source",
+		".",
 		"python",
 		"python3",
 		"perl",

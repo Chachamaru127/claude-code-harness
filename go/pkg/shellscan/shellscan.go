@@ -15,6 +15,8 @@ var (
 		"zsh":     {},
 		"dash":    {},
 		"ksh":     {},
+		"source":  {},
+		".":       {},
 		"python":  {},
 		"python3": {},
 		"perl":    {},
