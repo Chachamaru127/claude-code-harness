@@ -71,7 +71,11 @@ func (h *StopSessionEvaluatorHandler) Handle(in io.Reader, out io.Writer) error 
 	// 再入してもなお WIP が残る場合はもう block しない。block を繰り返すと調査のみの
 	// セッションが停止不能になる (実測 12 連続発火)。再入時は停止を許可し、
 	// systemMessage で警告するだけに留める。ホスト側の block cap には依存しない設計にする。
-	wipCount := h.countWIPTasks(projectRoot)
+	sessionID := strings.TrimSpace(input.SessionID)
+	if sessionID == "" {
+		sessionID = ReadLocalSessionID(projectRoot)
+	}
+	wipCount := h.countWIPTasksForSession(projectRoot, sessionID)
 	if wipCount > 0 {
 		if input.StopHookActive {
 			msg := fmt.Sprintf(
@@ -317,6 +321,10 @@ func writeInPlace(path string, data, previous []byte) error {
 // countWIPTasks は projectRoot 配下の Plans.md を探し、table と heading task の
 // canonical WIP status 数を返す。
 func (h *StopSessionEvaluatorHandler) countWIPTasks(projectRoot string) int {
+	return h.countWIPTasksForSession(projectRoot, ReadLocalSessionID(projectRoot))
+}
+
+func (h *StopSessionEvaluatorHandler) countWIPTasksForSession(projectRoot, session string) int {
 	path := resolvePlansPath(projectRoot)
 	if path == "" {
 		return 0
@@ -326,18 +334,47 @@ func (h *StopSessionEvaluatorHandler) countWIPTasks(projectRoot string) int {
 		return 0
 	}
 	content := string(data)
+	session = strings.TrimSpace(session)
 	count := 0
 	for _, task := range plans.ParseMarkdown(content) {
-		if task.Tags.Wip {
+		if task.Tags.Wip && !isOwnedByOtherSession(task.Status, session) {
 			count++
 		}
 	}
-	return count + countHeadingWIPTasks(content)
+	return count + countHeadingWIPTasksForSession(content, session)
+}
+
+func isOwnedByOtherSession(text, sessionID string) bool {
+	owner := ownerFromStatus(text)
+	if owner == "" || sessionID == "" {
+		return false
+	}
+	if owner == sessionID || (len(owner) >= 8 && strings.HasPrefix(sessionID, owner)) {
+		return false
+	}
+	return true
+}
+
+func ownerFromStatus(text string) string {
+	start := strings.Index(text, "[owner:")
+	if start < 0 {
+		return ""
+	}
+	rest := text[start+len("[owner:"):]
+	end := strings.Index(rest, "]")
+	if end < 0 {
+		return ""
+	}
+	return strings.TrimSpace(rest[:end])
 }
 
 // countHeadingWIPTasks counts only valid task headings whose terminal status
 // marker is WIP. Prose and marker mentions inside task titles do not qualify.
 func countHeadingWIPTasks(content string) int {
+	return countHeadingWIPTasksForSession(content, "")
+}
+
+func countHeadingWIPTasksForSession(content, sessionID string) int {
 	count := 0
 	for _, line := range strings.Split(content, "\n") {
 		if match := headingTaskRe.FindStringSubmatch(line); len(match) < 4 {
@@ -351,7 +388,7 @@ func countHeadingWIPTasks(content string) int {
 		if suffix := strings.TrimSpace(line[last[1]:]); strings.Trim(suffix, "`") != "" {
 			continue
 		}
-		if plans.IsWIPStatus(line[last[0]:last[1]]) {
+		if plans.IsWIPStatus(line[last[0]:last[1]]) && !isOwnedByOtherSession(line, sessionID) {
 			count++
 		}
 	}

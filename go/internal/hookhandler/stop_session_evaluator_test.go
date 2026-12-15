@@ -474,3 +474,80 @@ func TestWriteInPlaceKeepsPreviousOnFailure(t *testing.T) {
 		t.Fatalf("previous state was not restored: %s", data)
 	}
 }
+
+func TestStopSessionEvaluator_OtherOwnerWIPDoesNotBlock(t *testing.T) {
+	dir := t.TempDir()
+	plansContent := "| 1 | other work | DoD | - | `cc:WIP [owner:session-other]` |\n"
+	if err := os.WriteFile(filepath.Join(dir, "Plans.md"), []byte(plansContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &StopSessionEvaluatorHandler{ProjectRoot: dir}
+	var out bytes.Buffer
+	if err := h.Handle(strings.NewReader(`{"session_id":"session-current","stop_hook_active":false}`), &out); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertStopOK(t, out.String(), true)
+}
+
+func TestStopSessionEvaluator_OwnOwnerWIPStillBlocks(t *testing.T) {
+	dir := t.TempDir()
+	plansContent := "| 1 | own work | DoD | - | `cc:WIP [owner:session-current]` |\n"
+	if err := os.WriteFile(filepath.Join(dir, "Plans.md"), []byte(plansContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &StopSessionEvaluatorHandler{ProjectRoot: dir}
+	var out bytes.Buffer
+	if err := h.Handle(strings.NewReader(`{"session_id":"session-current","stop_hook_active":false}`), &out); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertStopBlocked(t, out.String(), "WIP", "1")
+}
+
+func TestStopSessionEvaluator_OtherOwnerWIPDoesNotBlockUsingLocalSessionID(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := filepath.Join(dir, ".claude", "state")
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, "session.json"), []byte(`{"session_id":"session-current"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plansContent := "| 1 | other work | DoD | - | `cc:WIP [owner:session-other]` |\n"
+	if err := os.WriteFile(filepath.Join(dir, "Plans.md"), []byte(plansContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &StopSessionEvaluatorHandler{ProjectRoot: dir}
+	var out bytes.Buffer
+	if err := h.Handle(strings.NewReader(`{"stop_hook_active":false}`), &out); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertStopOK(t, out.String(), true)
+}
+
+func TestStopSessionEvaluator_OwnerShortSessionPrefixStillBlocks(t *testing.T) {
+	dir := t.TempDir()
+	plansContent := "| 1 | own work | DoD | - | `cc:WIP [owner:session-current]` |\n"
+	if err := os.WriteFile(filepath.Join(dir, "Plans.md"), []byte(plansContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &StopSessionEvaluatorHandler{ProjectRoot: dir}
+	var out bytes.Buffer
+	if err := h.Handle(strings.NewReader(`{"session_id":"session-current","stop_hook_active":false}`), &out); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertStopBlocked(t, out.String(), "WIP", "1")
+}
+
+func TestStopSessionEvaluator_OtherOwnerWIPInHeadingDoesNotBlock(t *testing.T) {
+	dir := t.TempDir()
+	plansContent := "#### H-1: other work `cc:WIP [owner:session-other]`\n"
+	if err := os.WriteFile(filepath.Join(dir, "Plans.md"), []byte(plansContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := &StopSessionEvaluatorHandler{ProjectRoot: dir}
+	var out bytes.Buffer
+	if err := h.Handle(strings.NewReader(`{"session_id":"session-current","stop_hook_active":false}`), &out); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	assertStopOK(t, out.String(), true)
+}
